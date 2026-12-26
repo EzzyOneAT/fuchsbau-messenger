@@ -1,0 +1,193 @@
+#include "flutter_window.h"
+
+#include <flutter/standard_method_codec.h>
+
+#include <optional>
+
+#include "flutter/generated_plugin_registrant.h"
+#include "utils.h"
+
+FlutterWindow::FlutterWindow(const flutter::DartProject& project)
+    : project_(project) {}
+
+FlutterWindow::~FlutterWindow() {}
+
+bool FlutterWindow::OnCreate() {
+  if (!Win32Window::OnCreate()) {
+    return false;
+  }
+
+  // Auf Screenshots und Bildschirmaufnahmen ist das Fenster nur schwarz.
+  ::SetWindowDisplayAffinity(GetHandle(), WDA_MONITOR);
+
+  RECT frame = GetClientArea();
+
+  // The size here must match the window dimensions to avoid unnecessary surface
+  // creation / destruction in the startup path.
+  flutter_controller_ = std::make_unique<flutter::FlutterViewController>(
+      frame.right - frame.left, frame.bottom - frame.top, project_);
+  // Ensure that basic setup of the controller was successful.
+  if (!flutter_controller_->engine() || !flutter_controller_->view()) {
+    return false;
+  }
+  RegisterPlugins(flutter_controller_->engine());
+
+  melder_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+      flutter_controller_->engine()->messenger(), "fuchsbau/melder",
+      &flutter::StandardMethodCodec::GetInstance());
+  melder_->SetMethodCallHandler([this](const auto& aufruf, auto antwort) {
+    const std::string& was = aufruf.method_name();
+    if (was == "melden") {
+      Blinken(true);
+      ::MessageBeep(MB_ICONASTERISK);
+      antwort->Success();
+    } else if (was == "weg") {
+      Blinken(false);
+      antwort->Success();
+    } else if (was == "hintergrund") {
+      // Windows trennt laufende Programme nicht vom Netz. Nichts zu tun.
+      antwort->Success(flutter::EncodableValue(true));
+    } else {
+      antwort->NotImplemented();
+    }
+  });
+
+  bilder_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+      flutter_controller_->engine()->messenger(), "fuchsbau/bilder",
+      &flutter::StandardMethodCodec::GetInstance());
+  bilder_->SetMethodCallHandler([this](const auto& aufruf, auto antwort) {
+    if (aufruf.method_name() != "waehlen") {
+      antwort->NotImplemented();
+      return;
+    }
+    const std::string pfad =
+        DateiWaehlen(L"Bild ausw\u00e4hlen",
+                     {L"Bilder (JPG, PNG, WebP)", L"*.jpg;*.jpeg;*.png;*.webp"});
+    antwort->Success(pfad.empty() ? flutter::EncodableValue()
+                                  : flutter::EncodableValue(pfad));
+  });
+
+  datei_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+      flutter_controller_->engine()->messenger(), "fuchsbau/datei",
+      &flutter::StandardMethodCodec::GetInstance());
+  datei_->SetMethodCallHandler([this](const auto& aufruf, auto antwort) {
+    // Lesen und Schreiben erledigt der Dart-Teil.
+    const COMDLG_FILTERSPEC art = {L"Fuchsbau-Sicherung", L"*.fuchsbau"};
+    std::string pfad;
+    if (aufruf.method_name() == "oeffnen") {
+      pfad = DateiWaehlen(L"Sicherung ausw\u00e4hlen", art);
+    } else if (const auto* was =
+                   std::get_if<flutter::EncodableMap>(aufruf.arguments());
+               was && aufruf.method_name() == "speichern") {
+      const auto& name = was->at(flutter::EncodableValue("name"));
+      pfad = DateiWaehlen(L"Sicherung speichern", art,
+                          &std::get<std::string>(name));
+    } else {
+      antwort->NotImplemented();
+      return;
+    }
+    antwort->Success(pfad.empty() ? flutter::EncodableValue()
+                                  : flutter::EncodableValue(pfad));
+  });
+
+  ton_ = std::make_unique<Ton>(flutter_controller_->engine()->messenger());
+  video_ = std::make_unique<Video>(flutter_controller_->engine()->messenger(),
+                                   GetHandle());
+  sperre_ = std::make_unique<Sperre>(flutter_controller_->engine()->messenger(),
+                                     GetHandle());
+
+  SetChildContent(flutter_controller_->view()->GetNativeWindow());
+
+  flutter_controller_->engine()->SetNextFrameCallback([&]() {
+    this->Show();
+  });
+
+  // Flutter can complete the first frame before the "show window" callback is
+  // registered. The following call ensures a frame is pending to ensure the
+  // window is shown. It is a no-op if the first frame hasn't completed yet.
+  flutter_controller_->ForceRedraw();
+
+  return true;
+}
+
+std::string FlutterWindow::DateiWaehlen(const wchar_t* titel,
+                                        const COMDLG_FILTERSPEC& art,
+                                        const std::string* name) {
+  IFileDialog* dialog = nullptr;
+  if (FAILED(::CoCreateInstance(name ? CLSID_FileSaveDialog
+                                     : CLSID_FileOpenDialog,
+                                nullptr, CLSCTX_INPROC_SERVER,
+                                IID_PPV_ARGS(&dialog)))) {
+    return "";
+  }
+  dialog->SetFileTypes(1, &art);
+  dialog->SetTitle(titel);
+  if (name) {
+    // Der Name kommt aus der App und besteht nur aus einfachen Zeichen.
+    dialog->SetFileName(std::wstring(name->begin(), name->end()).c_str());
+    dialog->SetDefaultExtension(L"fuchsbau");
+  }
+
+  std::string pfad;
+  IShellItem* datei = nullptr;
+  if (SUCCEEDED(dialog->Show(GetHandle())) &&
+      SUCCEEDED(dialog->GetResult(&datei))) {
+    PWSTR breit = nullptr;
+    if (SUCCEEDED(datei->GetDisplayName(SIGDN_FILESYSPATH, &breit))) {
+      pfad = Utf8FromUtf16(breit);
+      ::CoTaskMemFree(breit);
+    }
+    datei->Release();
+  }
+  dialog->Release();
+  return pfad;
+}
+
+void FlutterWindow::Blinken(bool an) {
+  FLASHWINFO info = {};
+  info.cbSize = sizeof(info);
+  info.hwnd = GetHandle();
+  info.dwFlags = an ? (FLASHW_TRAY | FLASHW_TIMERNOFG) : FLASHW_STOP;
+  info.uCount = an ? 5 : 0;
+  ::FlashWindowEx(&info);
+}
+
+void FlutterWindow::OnDestroy() {
+  melder_ = nullptr;
+  bilder_ = nullptr;
+  datei_ = nullptr;
+  ton_ = nullptr;
+  video_ = nullptr;
+  sperre_ = nullptr;
+  if (flutter_controller_) {
+    flutter_controller_ = nullptr;
+  }
+
+  Win32Window::OnDestroy();
+}
+
+LRESULT
+FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
+                              WPARAM const wparam,
+                              LPARAM const lparam) noexcept {
+  // Give Flutter, including plugins, an opportunity to handle window messages.
+  if (flutter_controller_) {
+    std::optional<LRESULT> result =
+        flutter_controller_->HandleTopLevelWindowProc(hwnd, message, wparam,
+                                                      lparam);
+    if (result) {
+      return *result;
+    }
+  }
+
+  switch (message) {
+    case WM_FONTCHANGE:
+      flutter_controller_->engine()->ReloadSystemFonts();
+      break;
+    case Sperre::kFertig:
+      if (sperre_) sperre_->Beantworten(wparam, lparam);
+      return 0;
+  }
+
+  return Win32Window::MessageHandler(hwnd, message, wparam, lparam);
+}

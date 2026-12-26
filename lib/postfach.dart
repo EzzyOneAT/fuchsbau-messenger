@@ -1,0 +1,834 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'bild_saeubern.dart';
+import 'dateien.dart';
+import 'frist.dart';
+import 'gruppe.dart';
+import 'gruppen.dart';
+import 'krypto/krypto.dart';
+import 'krypto/tresor.dart';
+import 'link.dart';
+import 'nachricht.dart';
+import 'profilbilder.dart';
+import 'ton.dart';
+
+/// Eine fertig verschlüsselte Sendung. Sie bleibt im Tresor, bis der Server
+/// sie angenommen hat. Reißt die Verbindung ab, wird genau dieselbe noch
+/// einmal geschickt.
+///
+/// In einer Gruppe bekommt jedes Mitglied einen eigenen Umschlag. Seine Nummer
+/// ist dann „Nachricht.Empfänger“.
+class Umschlag {
+  final int nr;
+  final String an;
+  final String chat; // Code des Kontakts oder Nummer der Gruppe
+  final String id;
+  final int art;
+  final String inhalt; // Geheimtext in Base64
+  final DateTime ablauf;
+
+  /// Gehört ein Anhang dazu? Dann muss er mit so vielen Stücken VOR dieser
+  /// Sendung am Server sein. 0 = kein Anhang.
+  final int stuecke;
+
+  const Umschlag(this.nr, this.an, this.id, this.art, this.inhalt, this.ablauf,
+      {this.stuecke = 0, String? chat})
+      : chat = chat ?? an;
+
+  String get nachricht => id.split('.').first;
+
+  Map<String, dynamic> zuJson() => {
+        'an': an,
+        'chat': chat,
+        'id': id,
+        'art': art,
+        'inhalt': inhalt,
+        'ablauf': ablauf.millisecondsSinceEpoch,
+        'stuecke': stuecke,
+      };
+
+  static Umschlag ausJson(int nr, Map<String, dynamic> d) => Umschlag(
+        nr,
+        d['an'] as String,
+        d['id'] as String,
+        d['art'] as int,
+        d['inhalt'] as String,
+        DateTime.fromMillisecondsSinceEpoch(d['ablauf'] as int, isUtc: true),
+        stuecke: d['stuecke'] as int? ?? 0,
+        chat: d['chat'] as String?,
+      );
+}
+
+/// Was in einer empfangenen Sendung steckte.
+enum Eingang {
+  nachricht,
+  lesebestaetigung,
+  abgelaufen,
+  schonDa,
+  gruppe, // neue Mitgliederliste
+  gruppenBitte, // jemand braucht meine Mitgliederliste
+  profilbild, // Der Absender hat ein neues Profilbild (oder keins mehr).
+  unerlaubt, // Der Absender darf dort nicht schreiben.
+  sonstiges,
+}
+
+/// Bewahrt die Chats verschlüsselt im Tresor auf und löscht sie pünktlich.
+///
+/// Entschlüsseln und Speichern passieren in EINER Transaktion. Dadurch geht
+/// keine Nachricht verloren, und keine wird doppelt angezeigt.
+class Postfach {
+  Postfach(this.krypto, {DateTime Function()? uhr})
+      : _uhr = uhr ?? DateTime.now,
+        _tresor = krypto.tresor,
+        gruppen = Gruppen(krypto.tresor, krypto.code),
+        dateien = Dateien(krypto.tresor.dateiOrdner) {
+    for (final name in _tresor.namen('chat/')) {
+      final teile = name.split('/');
+      _merken(teile[1], Nachricht.ausJson(_json(name)));
+    }
+    for (final liste in _chats.values) {
+      liste.sort((a, b) => a.nr.compareTo(b.nr));
+    }
+    for (final name in _tresor.namen('ausgang/')) {
+      final nr = int.parse(name.split('/')[1]);
+      _ausgang[nr] = Umschlag.ausJson(nr, _json(name));
+    }
+    // Reste von abgestürzten Vorgängen wegräumen.
+    dateien.aufraeumen({
+      for (final MapEntry(key: code, value: liste) in _chats.entries)
+        for (final n in liste)
+          if (n.anhang != null) '${code}_${n.id}',
+    });
+  }
+
+  final Krypto krypto;
+  final Dateien dateien;
+  final Gruppen gruppen;
+  late final profilbilder = Profilbilder(_tresor, () => _jetzt);
+  final Tresor _tresor;
+  final DateTime Function() _uhr;
+
+  final _chats = <String, List<Nachricht>>{};
+  final _ausgang = <int, Umschlag>{};
+
+  // Zweite Uhr, die niemand verstellen kann. Es gilt, was zuerst abläuft.
+  static final _stoppuhr = Stopwatch()..start();
+  final _spaetestens = <String, Duration>{};
+
+  static const _maxProChat = 1000;
+  static final _idMuster = RegExp(r'^[A-Za-z0-9_-]{16}$');
+
+  DateTime get _jetzt => _uhr().toUtc();
+
+  Map<String, dynamic> _json(String name) =>
+      jsonDecode(utf8.decode(_tresor.lesen(name)!)) as Map<String, dynamic>;
+
+  static Uint8List _bytes(Object json) => utf8.encode(jsonEncode(json));
+
+  static String _name(String code, String id) => 'chat/$code/$id';
+
+  static String _neueId() => base64Url.encode(Tresor.zufall(12));
+
+  int _naechsteNummer() {
+    final alt = _tresor.lesen('postfach/nummer');
+    final neu = (alt == null ? 0 : int.parse(utf8.decode(alt))) + 1;
+    _tresor.schreiben('postfach/nummer', utf8.encode('$neu'));
+    return neu;
+  }
+
+  // ---------------------------------------------------------------
+  // Lesen
+  // ---------------------------------------------------------------
+
+  /// Der Chat ohne abgelaufene Nachrichten, auch wenn sie im Tresor noch
+  /// nicht weggeräumt sind.
+  List<Nachricht> chat(String code) => [
+        for (final n in _chats[code] ?? const <Nachricht>[])
+          if (!_abgelaufen(code, n)) n,
+      ];
+
+  int ungelesen(String code) => chat(code)
+      .where((n) => !n.eigene && !n.gesehen && !n.istHinweis)
+      .length;
+
+  Duration rest(Nachricht n) => n.ablauf.difference(_jetzt);
+
+  /// Alles, was der Server noch nicht bestätigt hat, in der Reihenfolge.
+  List<Umschlag> get ausgang =>
+      (_ausgang.values.toList()..sort((a, b) => a.nr.compareTo(b.nr)))
+          .where((u) => u.ablauf.isAfter(_jetzt))
+          .toList();
+
+  /// Das Paket für den Server. Er erfährt nur die Restzeit.
+  Map<String, dynamic> paket(Umschlag u) {
+    final sekunden = u.ablauf.difference(_jetzt).inSeconds;
+    return {
+      'typ': 'nachricht',
+      'an': u.an,
+      'id': u.id,
+      'art': u.art,
+      'inhalt': u.inhalt,
+      'frist': sekunden < 1 ? 1 : sekunden,
+    };
+  }
+
+  /// Alle, die den Anhang dieser Sendung bekommen.
+  List<String> empfaenger(Umschlag u) =>
+      nachricht(u.chat, u.nachricht)?.empfaenger?.keys.toList() ?? [u.an];
+
+  Frist fristFuer(String code) {
+    final wert = _tresor.lesen('frist/$code');
+    if (wert == null) return Frist.stunden24;
+    return Frist.values.asNameMap()[utf8.decode(wert)] ?? Frist.stunden24;
+  }
+
+  Future<void> fristSetzen(String code, Frist frist) => _tresor.transaktion(
+        () async => _tresor.schreiben('frist/$code', utf8.encode(frist.name)),
+      );
+
+  // ---------------------------------------------------------------
+  // Schreiben
+  // ---------------------------------------------------------------
+
+  // [an] sind die Empfänger. Bei einem Kontakt ist das nur er selbst, bei
+  // einer Gruppe jedes Mitglied. Jeder bekommt einen eigenen Umschlag.
+
+  /// Verschlüsselt einen Text, legt ihn in den Chat und in den Ausgang.
+  Future<List<Umschlag>> schreiben(String chat, List<String> an, String text) =>
+      _schreiben(chat, an, text, _neueId(), null);
+
+  /// Dasselbe mit Bild.
+  Future<List<Umschlag>> bildSchreiben(
+    String chat,
+    List<String> an,
+    String text,
+    SauberesBild bild,
+  ) =>
+      _anhangSchreiben(
+        chat,
+        an,
+        text,
+        bild.bytes,
+        (schluessel, stuecke) => Bild(
+          schluessel: schluessel,
+          stuecke: stuecke,
+          groesse: bild.bytes.length,
+          da: true,
+          breite: bild.breite,
+          hoehe: bild.hoehe,
+        ),
+      );
+
+  /// Verschickt eine Aufnahme.
+  Future<List<Umschlag>> tonSchreiben(
+    String chat,
+    List<String> an,
+    Uint8List ton,
+  ) =>
+      _anhangSchreiben(
+        chat,
+        an,
+        '',
+        ton,
+        (schluessel, stuecke) => Aufnahme(
+          schluessel: schluessel,
+          stuecke: stuecke,
+          groesse: ton.length,
+          da: true,
+          wellenform: Ton.wellenform(ton),
+        ),
+      );
+
+  /// Der Inhalt bekommt eine eigene verschlüsselte Datei. Der Schlüssel dafür
+  /// steht nur in der (verschlüsselten) Nachricht.
+  Future<List<Umschlag>> _anhangSchreiben(
+    String chat,
+    List<String> an,
+    String text,
+    Uint8List inhalt,
+    Anhang Function(Uint8List schluessel, int stuecke) bauen,
+  ) async {
+    final id = _neueId();
+    try {
+      final abgelegt = await dateien.ablegen(chat, id, inhalt);
+      return await _schreiben(
+        chat,
+        an,
+        text,
+        id,
+        bauen(abgelegt.schluessel, abgelegt.stuecke),
+      );
+    } catch (_) {
+      dateien.loeschen(chat, id);
+      rethrow;
+    }
+  }
+
+  Future<List<Umschlag>> _schreiben(
+    String chat,
+    List<String> an,
+    String eingabe,
+    String id,
+    Anhang? anhang,
+  ) async {
+    final text = linksKuerzen(eingabe);
+    final inGruppe = gruppen[chat] != null;
+    // Wichtig: Was für eine Gruppe gedacht war, darf nie als normale Nachricht
+    // bei jemandem landen, nur weil es die Gruppe gerade nicht mehr gibt.
+    if (!inGruppe && (an.length != 1 || an.single != chat)) {
+      throw const KryptoFehler('Diese Gruppe gibt es nicht mehr.');
+    }
+    final frist = fristFuer(chat);
+    final jetzt = _jetzt;
+    final ablauf = jetzt.add(frist.dauer);
+    final nachLesen = frist == Frist.nachLesen || anhang is Bild;
+    return _verschicken(
+      chat,
+      an,
+      id,
+      {
+        'art': 'text',
+        'id': id,
+        'gruppe': ?(inGruppe ? chat : null),
+        'text': text,
+        'zeit': jetzt.millisecondsSinceEpoch,
+        'frist': frist.dauer.inSeconds,
+        'nachLesen': nachLesen,
+        ...?anhang?.inNachricht(da: false),
+      },
+      ablauf,
+      fuerChat: (nr) => Nachricht(
+        id: id,
+        nr: nr,
+        eigene: true,
+        text: text,
+        zeit: jetzt,
+        ablauf: ablauf,
+        nachLesen: nachLesen,
+        anhang: anhang,
+        empfaenger:
+            inGruppe ? {for (final code in an) code: Stand.wartet} : null,
+      ),
+      stuecke: anhang?.stuecke ?? 0,
+    );
+  }
+
+  /// Leere Sendung, die nur eine neue Sitzung beginnt. Nötig, wenn der
+  /// andere noch eine alte Sitzung benutzt, die wir nicht mehr haben.
+  /// Nebenbei erfährt er, welches Profilbild wir von ihm haben. Nach einem
+  /// Umzug ist es vielleicht veraltet, und er schickt es neu.
+  Future<List<Umschlag>> neustart(String an) =>
+      stillSchicken(an, an, profilbilder.bestaetigung(an));
+
+  /// Etwas, das in keinem Chat erscheint, zum Beispiel eine Mitgliederliste.
+  Future<List<Umschlag>> stillSchicken(
+    String chat,
+    String an,
+    Map<String, dynamic> inhalt,
+  ) =>
+      _verschicken(chat, [an], _neueId(), inhalt, _jetzt.add(Frist.laengste));
+
+  /// Schickt mein Profilbild an einen Kontakt, wenn er es noch nicht hat.
+  Future<List<Umschlag>> profilbildSchicken(String an) async {
+    if (!profilbilder.faellig(an)) return const [];
+    final bild = profilbilder.von(Profilbilder.ich);
+    return _verschicken(
+      an,
+      [an],
+      _neueId(),
+      Profilbilder.sendung(bild),
+      _jetzt.add(Frist.laengste),
+      mitspeichern: () => profilbilder.geschickt(an, bild),
+    );
+  }
+
+  Future<List<Umschlag>> _verschicken(
+    String chat,
+    List<String> an,
+    String id,
+    Map<String, dynamic> inhalt,
+    DateTime ablauf, {
+    Nachricht Function(int nr)? fuerChat,
+    void Function()? mitspeichern,
+    int stuecke = 0,
+  }) async {
+    final umschlaege = <Umschlag>[];
+    Nachricht? nachricht;
+    await krypto.verschluesseln(an, inhalt, speichern: (code, art, geheim) {
+      final u = Umschlag(
+        _naechsteNummer(),
+        code,
+        code == chat ? id : '$id.$code',
+        art,
+        base64Encode(geheim),
+        ablauf,
+        stuecke: stuecke,
+        chat: chat,
+      );
+      _tresor.schreiben('ausgang/${u.nr}', _bytes(u.zuJson()));
+      umschlaege.add(u);
+      mitspeichern?.call();
+      if (nachricht != null || fuerChat == null) return;
+      final n = nachricht = fuerChat(u.nr);
+      _tresor.schreiben(_name(chat, id), _bytes(n.zuJson()));
+    });
+    // Erst jetzt ist alles sicher gespeichert.
+    for (final u in umschlaege) {
+      _ausgang[u.nr] = u;
+    }
+    if (nachricht case final n?) _merken(chat, n);
+    return umschlaege;
+  }
+
+  /// Rückmeldung vom Server zu einer eigenen Sendung. Gibt die Nachricht
+  /// zurück, wenn sich dadurch an ihr etwas geändert hat.
+  Future<Nachricht?> rueckmeldung(String id, Stand stand) async {
+    final nummern = [
+      for (final u in _ausgang.values)
+        if (u.id == id) u.nr,
+    ];
+    final teile = id.split('.');
+    final (chat, alt) = _finden(teile.first) ?? (null, null);
+    final neu = alt?.mitStandBei(teile.elementAtOrNull(1), stand);
+    if (nummern.isEmpty && neu == null) return null;
+    await _tresor.transaktion(() async {
+      for (final nr in nummern) {
+        _tresor.schreiben('ausgang/$nr', null);
+      }
+      // Könnte inzwischen gelöscht sein. Dann nicht wieder anlegen!
+      if (neu != null && _tresor.lesen(_name(chat!, neu.id)) != null) {
+        _tresor.schreiben(_name(chat, neu.id), _bytes(neu.zuJson()));
+      }
+    });
+    nummern.forEach(_ausgang.remove);
+    if (neu != null) _ersetzen(chat!, neu);
+    return neu;
+  }
+
+  /// Der Server sagt, welche meiner Nachrichten noch bei ihm warten.
+  /// Alle anderen, die er schon hatte, sind also angekommen.
+  Future<void> wartendAbgleichen(Set<String> wartend) async {
+    final angenommen = [
+      for (final liste in _chats.values)
+        for (final n in liste)
+          if (n.eigene)
+            for (final MapEntry(key: id, value: stand)
+                in n.empfaenger?.map((c, s) => MapEntry('${n.id}.$c', s)).entries ??
+                    {n.id: n.stand}.entries)
+              if (stand == Stand.angenommen) id,
+    ];
+    for (final id in angenommen) {
+      if (!wartend.contains(id)) await rueckmeldung(id, Stand.zugestellt);
+    }
+  }
+
+  // ---------------------------------------------------------------
+  // Empfangen
+  // ---------------------------------------------------------------
+
+  /// Entschlüsselt, prüft und speichert. Wirft [KryptoFehler], wenn die
+  /// Sendung ungültig ist, und [SchonVerarbeitet], wenn sie doppelt kommt.
+  /// Der letzte Wert sagt, in welchen Chat oder zu welcher Gruppe sie gehört.
+  Future<(Eingang, Nachricht?, String)> empfangen(
+    String von,
+    int art,
+    Uint8List bytes, {
+    required bool istKontakt,
+  }) async {
+    final weg = <String>[];
+    final gelesen = <Nachricht>[];
+    final (eingang, neu, chat) =
+        await krypto.entschluesseln(von, art, bytes, (inhalt) {
+      final gruppe = inhalt['gruppe'];
+      switch (inhalt['art']) {
+        case 'gruppe':
+          final alt = gruppen[gruppe as String];
+          if (!gruppen.empfangen(von, inhalt, istKontakt: istKontakt)) {
+            return (Eingang.unerlaubt, null, von);
+          }
+          final hinweis = alt?.beigetreten ?? false
+              ? _gruppeUmbenannt(alt!, gruppen[alt.id]!)
+              : null;
+          return (Eingang.gruppe, hinweis, alt?.id ?? von);
+        case 'gruppe_bitte':
+          return (Eingang.gruppenBitte, null, gruppe as String);
+      }
+      final chat = gruppen.ort(von, gruppe, istKontakt: istKontakt);
+      if (chat == null) return (Eingang.unerlaubt, null, von);
+      switch (inhalt['art']) {
+        case 'text':
+          final neu = _pruefen(inhalt, chat == von ? null : von);
+          if (neu == null) return (Eingang.abgelaufen, null, chat);
+          final name = _name(chat, neu.id);
+          // Nummer schon vergeben? Dann nichts überschreiben.
+          if (_tresor.lesen(name) != null) return (Eingang.schonDa, null, chat);
+          _tresor.schreiben(name, _bytes(neu.zuJson()));
+          return (Eingang.nachricht, neu, chat);
+        case 'gelesen':
+          // Der andere hat gelesen: auch hier löschen, in einer Gruppe erst,
+          // wenn alle gelesen haben. Das gilt nur für meine eigenen
+          // Nachrichten an IHN mit „nach dem Lesen“.
+          for (final id in (inhalt['ids'] as List).cast<String>()) {
+            final n = _chats[chat]?.where((n) => n.id == id).firstOrNull;
+            if (n == null || !n.eigene || !n.nachLesen) continue;
+            final rest = {...?n.empfaenger};
+            if (n.empfaenger != null && rest.remove(von) == null) continue;
+            if (rest.values.every((stand) => stand == Stand.abgelehnt)) {
+              _tresor.schreiben(_name(chat, id), null);
+              weg.add(id);
+            } else {
+              final neu = n.mit(empfaenger: rest);
+              _tresor.schreiben(_name(chat, id), _bytes(neu.zuJson()));
+              gelesen.add(neu);
+            }
+          }
+          return (Eingang.lesebestaetigung, null, chat);
+        // Nur von einem Kontakt direkt, nie über eine Gruppe.
+        case 'profilbild' when chat == von:
+          profilbilder.empfangen(von, inhalt);
+          return (Eingang.profilbild, null, chat);
+        case 'profilbild_ok' when chat == von:
+          profilbilder.bestaetigt(von, inhalt);
+          return (Eingang.sonstiges, null, chat);
+        default:
+          return (Eingang.sonstiges, null, chat);
+      }
+    });
+    _chats[chat]?.removeWhere((n) => weg.contains(n.id));
+    for (final id in weg) {
+      dateien.loeschen(chat, id);
+    }
+    for (final n in gelesen) {
+      _ersetzen(chat, n);
+    }
+    if (neu != null) {
+      _merken(chat, neu);
+      final liste = _chats[chat]!;
+      if (liste.length > _maxProChat) await _loeschen(chat, [liste.first]);
+    }
+    return (eingang, neu, chat);
+  }
+
+  /// Prüft, was der Absender über seinen Anhang behauptet.
+  static Anhang? _anhangPruefen(Map<String, dynamic> inhalt) {
+    final a = Anhang.ausNachricht(inhalt);
+    if (a == null) return null;
+    final passt = a.schluessel.length == 32 &&
+        a.stuecke >= 1 &&
+        a.stuecke <= Dateien.maxStuecke &&
+        a.groesse > (a.stuecke - 1) * Dateien.inhaltProStueck &&
+        a.groesse <= a.stuecke * Dateien.inhaltProStueck &&
+        !a.da && // Das kann der Absender nicht wissen.
+        switch (a) {
+          Bild() => a.breite >= 1 &&
+              a.breite <= 30000 &&
+              a.hoehe >= 1 &&
+              a.hoehe <= 30000,
+          Aufnahme() => a.groesse.isEven &&
+              Ton.dauer(a.groesse) <= Ton.laengstens &&
+              a.wellenform.length == Ton.balken,
+        };
+    if (!passt) throw const FormatException('anhang');
+    return a;
+  }
+
+  /// Prüft die Angaben des Absenders. null = schon abgelaufen.
+  Nachricht? _pruefen(Map<String, dynamic> inhalt, String? von) {
+    final id = inhalt['id'] as String;
+    if (!_idMuster.hasMatch(id)) throw const FormatException('id');
+    final jetzt = _jetzt;
+    final gesendet = DateTime.fromMillisecondsSinceEpoch(
+      inhalt['zeit'] as int,
+      isUtc: true,
+    );
+    // Nie länger als 24 Stunden, egal was der Absender behauptet.
+    final sekunden = (inhalt['frist'] as int).clamp(1, Frist.laengste.inSeconds);
+    final frist = Duration(seconds: sekunden);
+    // Geht die Uhr des Absenders vor, zählt unsere.
+    final zeit = gesendet.isAfter(jetzt) ? jetzt : gesendet;
+    final ablauf = zeit.add(frist);
+    if (!ablauf.isAfter(jetzt)) return null;
+    return Nachricht(
+      id: id,
+      nr: _naechsteNummer(),
+      eigene: false,
+      text: inhalt['text'] as String,
+      zeit: zeit,
+      ablauf: ablauf,
+      nachLesen: inhalt['nachLesen'] == true,
+      anhang: _anhangPruefen(inhalt),
+      von: von,
+    );
+  }
+
+  /// Alle Anhänge, die noch (weiter) heruntergeladen werden müssen.
+  List<(String, Nachricht)> get fehlendeAnhaenge => [
+        for (final code in _chats.keys)
+          for (final n in chat(code))
+            if (n.anhang != null && !n.anhang!.da) (code, n),
+      ];
+
+  /// null, wenn sie gelöscht oder abgelaufen ist.
+  Nachricht? nachricht(String code, String id) =>
+      chat(code).where((n) => n.id == id).firstOrNull;
+
+  /// Der Anhang ist vollständig heruntergeladen und geprüft.
+  Future<void> anhangIstDa(String code, String id) async {
+    await _tresor.transaktion(() async {
+      final n = nachricht(code, id);
+      if (n?.anhang == null || _tresor.lesen(_name(code, id)) == null) return;
+      final neu = n!.mit(anhang: n.anhang!.alsDa());
+      _tresor.schreiben(_name(code, id), _bytes(neu.zuJson()));
+    });
+    final n = nachricht(code, id);
+    if (n?.anhang != null) _ersetzen(code, n!.mit(anhang: n.anhang!.alsDa()));
+  }
+
+  /// Der Anhang ist nicht zu bekommen: Nachricht weg, dafür ein Hinweis.
+  Future<void> anhangVerwerfen(String code, String id, String grund) async {
+    final n = nachricht(code, id);
+    if (n == null) return;
+    await _loeschen(code, [n]);
+    hinweis(code, grund);
+  }
+
+  /// Merkt sich, dass Nachrichten angezeigt wurden. Bei „nach dem Lesen“
+  /// startet der Countdown, und der Absender bekommt eine (ebenfalls
+  /// verschlüsselte) Bestätigung, damit er seine Kopie löscht.
+  Future<List<Umschlag>> gesehen(String chat, Set<String> ids) async {
+    DateTime bis(Nachricht n) {
+      final ende = _jetzt.add(switch (n.anhang) {
+        null => Frist.nachlesezeit,
+        Bild() => Frist.bildzeit,
+        // Eine Aufnahme muss man auch zu Ende hören können.
+        final Aufnahme a => Frist.nachlesezeit + Ton.dauer(a.groesse),
+      });
+      return ende.isBefore(n.ablauf) ? ende : n.ablauf;
+    }
+
+    final neue = [
+      for (final n in this.chat(chat))
+        if (ids.contains(n.id) && !n.eigene && !n.gesehen && !n.istHinweis)
+          n.mit(
+            gesehen: true,
+            ablauf: n.nachLesen ? bis(n) : n.ablauf,
+          ),
+    ];
+    if (neue.isEmpty) return const [];
+    await _tresor.transaktion(() async {
+      for (final n in neue) {
+        final name = _name(chat, n.id);
+        if (_tresor.lesen(name) != null) _tresor.schreiben(name, _bytes(n.zuJson()));
+      }
+    });
+    for (final n in neue) {
+      _ersetzen(chat, n);
+    }
+    final bestaetigen = <String, List<String>>{};
+    for (final n in neue) {
+      if (n.nachLesen) bestaetigen.putIfAbsent(n.von ?? chat, () => []).add(n.id);
+    }
+    return [
+      for (final MapEntry(key: an, value: ids) in bestaetigen.entries)
+        ...await stillSchicken(chat, an, {
+          'art': 'gelesen',
+          'gruppe': ?(an == chat ? null : chat),
+          // Mehr als 100 auf einmal passen nicht in eine Sendung. Der Rest
+          // verschwindet beim Absender dann spätestens nach 24 Stunden.
+          'ids': ids.take(100).toList(),
+        }),
+    ];
+  }
+
+  /// Zeigt eine Zeile, die nur im Arbeitsspeicher steht.
+  void hinweis(String code, String text) {
+    final liste = _chats.putIfAbsent(code, () => []);
+    // Denselben Hinweis nicht hundertmal untereinander zeigen.
+    final letzte = liste.lastOrNull;
+    if (letzte != null && letzte.istHinweis && letzte.text == text) return;
+    _merken(code, _hinweis(liste.lastOrNull?.nr ?? 0, text));
+  }
+
+  Nachricht _hinweis(int nr, String text) {
+    final jetzt = _jetzt;
+    return Nachricht(
+      id: _neueId(),
+      nr: nr,
+      eigene: false,
+      text: text,
+      zeit: jetzt,
+      ablauf: jetzt.add(Frist.laengste),
+      istHinweis: true,
+    );
+  }
+
+  /// Heißt ein Kontakt plötzlich anders, steht das 24 Stunden lang im Chat,
+  /// auch nach einem Neustart. So kann sich niemand unbemerkt als jemand
+  /// anderer ausgeben.
+  Future<void> nameMerken(String code, String name) async {
+    final bytes = _tresor.lesen('name/$code');
+    final alt = bytes == null ? null : utf8.decode(bytes);
+    if (alt == name) return;
+    final hinweis = await _tresor.transaktion(() async {
+      _tresor.schreiben('name/$code', utf8.encode(name));
+      if (alt == null) return null;
+      return _hinweisSpeichern(code, '$alt heißt jetzt $name.');
+    });
+    if (hinweis != null) _merken(code, hinweis);
+  }
+
+  /// Ändert (als Chef) eine Gruppe. null, wenn es sie nicht mehr gibt.
+  Future<Gruppe?> gruppeAendern(String id, Gruppe Function(Gruppe alt) wie) async {
+    Nachricht? hinweis;
+    final neu = await gruppen.aendern(id, (alt) {
+      final neu = wie(alt);
+      hinweis = _gruppeUmbenannt(alt, neu);
+      return neu;
+    });
+    if (hinweis != null) _merken(id, hinweis!);
+    return neu;
+  }
+
+  // Die folgenden zwei nur in einer Transaktion des Tresors.
+
+  Nachricht? _gruppeUmbenannt(Gruppe alt, Gruppe neu) => alt.name == neu.name
+      ? null
+      : _hinweisSpeichern(alt.id, '„${alt.name}“ heißt jetzt „${neu.name}“.');
+
+  Nachricht _hinweisSpeichern(String chat, String text) {
+    final h = _hinweis(_naechsteNummer(), text);
+    _tresor.schreiben(_name(chat, h.id), _bytes(h.zuJson()));
+    return h;
+  }
+
+  // ---------------------------------------------------------------
+  // Löschen
+  // ---------------------------------------------------------------
+
+  /// Löscht alles Abgelaufene endgültig. true, wenn etwas weg ist.
+  Future<bool> aufraeumen() async {
+    var geaendert = false;
+    for (final code in _chats.keys.toList()) {
+      final alt = [
+        for (final n in _chats[code] ?? const <Nachricht>[])
+          if (_abgelaufen(code, n)) n,
+      ];
+      if (alt.isEmpty) continue;
+      await _loeschen(code, alt);
+      geaendert = true;
+    }
+    final post = [
+      for (final u in _ausgang.values)
+        if (!u.ablauf.isAfter(_jetzt)) u.nr,
+    ];
+    if (post.isNotEmpty) {
+      await _tresor.transaktion(() async {
+        for (final nr in post) {
+          _tresor.schreiben('ausgang/$nr', null);
+        }
+      });
+      post.forEach(_ausgang.remove);
+    }
+    return geaendert;
+  }
+
+  /// Chat verlassen: Gelesenes mit „nach dem Lesen“ sofort löschen.
+  Future<void> chatVerlassen(String code) => _loeschen(code, [
+        for (final n in _chats[code] ?? const <Nachricht>[])
+          if (!n.eigene && n.nachLesen && n.gesehen) n,
+      ]);
+
+  /// Ein Bild wieder geschlossen: sofort löschen, nicht erst nach Ablauf.
+  Future<void> bildGeschlossen(String code, String id) => _loeschen(code, [
+        for (final n in _chats[code] ?? const <Nachricht>[])
+          if (n.id == id && !n.eigene && n.gesehen && n.anhang is Bild) n,
+      ]);
+
+  Future<void> kontaktVergessen(String code) async {
+    await _chatVergessen(code, ['name/$code', ...Profilbilder.eintraege(code)]);
+    // In einer gemeinsamen Gruppe brauchen wir seinen Schlüssel noch.
+    if (gruppen.gemeinsame(code) == null) await krypto.kontaktVergessen(code);
+  }
+
+  Future<void> gruppeVergessen(String id) => _chatVergessen(id, ['gruppe/$id']);
+
+  /// Löscht einen Chat und alles, was dazu noch im Ausgang liegt.
+  Future<void> _chatVergessen(String chat, List<String> eintraege) async {
+    final post = [
+      for (final u in _ausgang.values)
+        if (u.chat == chat) u.nr,
+    ];
+    final namen = [
+      ..._tresor.namen('chat/$chat/'),
+      for (final nr in post) 'ausgang/$nr',
+      for (final name in ['frist/$chat', ...eintraege])
+        if (_tresor.lesen(name) != null) name,
+    ];
+    await _tresor.transaktion(() async {
+      for (final name in namen) {
+        _tresor.schreiben(name, null);
+      }
+    });
+    for (final n in _chats.remove(chat) ?? const <Nachricht>[]) {
+      _spaetestens.remove(_name(chat, n.id));
+      if (n.anhang != null) dateien.loeschen(chat, n.id);
+    }
+    post.forEach(_ausgang.remove);
+  }
+
+  Future<void> _loeschen(String code, List<Nachricht> weg) async {
+    if (weg.isEmpty) return;
+    await _tresor.transaktion(() async {
+      for (final n in weg) {
+        _tresor.schreiben(_name(code, n.id), null);
+      }
+    });
+    final ids = {for (final n in weg) n.id};
+    _chats[code]?.removeWhere((n) => ids.contains(n.id));
+    for (final n in weg) {
+      _spaetestens.remove(_name(code, n.id));
+      if (n.anhang != null) dateien.loeschen(code, n.id);
+    }
+  }
+
+  // ---------------------------------------------------------------
+  // Liste im Arbeitsspeicher
+  // ---------------------------------------------------------------
+
+  void _merken(String code, Nachricht n) {
+    _chats.putIfAbsent(code, () => []).add(n);
+    _countdown(code, n);
+  }
+
+  void _ersetzen(String code, Nachricht n) {
+    final liste = _chats[code];
+    final stelle = liste?.indexWhere((alt) => alt.id == n.id) ?? -1;
+    if (stelle < 0) return; // inzwischen gelöscht
+    liste![stelle] = n;
+    _countdown(code, n);
+  }
+
+  void _countdown(String code, Nachricht n) {
+    var rest = n.ablauf.difference(_jetzt);
+    if (rest > Frist.laengste) rest = Frist.laengste;
+    final neu = _stoppuhr.elapsed + rest;
+    final name = _name(code, n.id);
+    final alt = _spaetestens[name];
+    // Ein Countdown darf nur kürzer werden, nie länger.
+    if (alt == null || neu < alt) _spaetestens[name] = neu;
+  }
+
+  bool _abgelaufen(String code, Nachricht n) =>
+      !n.ablauf.isAfter(_jetzt) ||
+      _stoppuhr.elapsed >= (_spaetestens[_name(code, n.id)] ?? Duration.zero);
+
+  (String, Nachricht)? _finden(String id) {
+    for (final e in _chats.entries) {
+      for (final n in e.value) {
+        if (n.id == id) return (e.key, n);
+      }
+    }
+    return null;
+  }
+}

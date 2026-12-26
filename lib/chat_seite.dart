@@ -1,0 +1,741 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'bausteine.dart';
+import 'bild_saeubern.dart';
+import 'bild_seite.dart';
+import 'bildwahl.dart';
+import 'farben.dart';
+import 'frist.dart';
+import 'gruppe.dart';
+import 'gruppe_seite.dart';
+import 'kontakt_aktionen.dart';
+import 'nachricht.dart';
+import 'sicherheit_seite.dart';
+import 'ton.dart';
+import 'ton_anzeige.dart';
+import 'tongeraet.dart';
+import 'verbindung.dart';
+import 'video.dart';
+
+/// Der Chat mit einem Kontakt oder einer Gruppe.
+class ChatSeite extends StatefulWidget {
+  final Verbindung verbindung;
+  final String partner; // Code des Kontakts oder Nummer der Gruppe
+
+  const ChatSeite({super.key, required this.verbindung, required this.partner});
+
+  @override
+  State<ChatSeite> createState() => _ChatSeiteState();
+}
+
+class _ChatSeiteState extends State<ChatSeite> {
+  final _textFeld = TextEditingController();
+  final _spieler = Spieler();
+  bool _waehlt = false; // Bildauswahl oder Kamera sind offen.
+  bool _nimmtAuf = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.verbindung.chatGeoeffnet(widget.partner);
+    widget.verbindung.addListener(_tonPruefen);
+  }
+
+  @override
+  void dispose() {
+    widget.verbindung.removeListener(_tonPruefen);
+    _spieler.dispose();
+    widget.verbindung.chatGeschlossen();
+    _textFeld.dispose();
+    super.dispose();
+  }
+
+  Gruppe? get _gruppe => widget.verbindung.gruppe(widget.partner);
+
+  String get _name =>
+      _gruppe?.name ??
+      widget.verbindung.kontakt(widget.partner)?.name ??
+      'Nicht mehr da';
+
+  /// Ohne geprüften Schlüssel wird gar nichts gesendet.
+  bool get _erlaubt =>
+      _gruppe != null ||
+      (widget.verbindung.kontakt(widget.partner)?.geprueft ?? false);
+
+  Future<void> _senden() async {
+    final text = _textFeld.text.trim();
+    if (text.isEmpty) return;
+    _textFeld.clear();
+    final fehler =
+        await widget.verbindung.nachrichtSenden(widget.partner, text);
+    if (fehler == null || !mounted) return;
+    // Hat nicht geklappt: Text zurückgeben, damit nichts verloren geht.
+    if (_textFeld.text.isEmpty) _textFeld.text = text;
+    _meldung(fehler);
+  }
+
+  void _meldung(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  Future<void> _bildSenden(Future<SauberesBild?> Function() quelle) async {
+    if (_waehlt) return;
+    setState(() => _waehlt = true);
+    SauberesBild? bild;
+    try {
+      bild = await quelle();
+    } on BildFehler catch (fehler) {
+      _meldung(fehler.text);
+    } finally {
+      if (mounted) setState(() => _waehlt = false);
+    }
+    if (bild == null || !mounted) return;
+    final text = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => VorschauSeite(
+          bild: bild!,
+          empfaenger: _name,
+        ),
+      ),
+    );
+    if (text == null) return;
+    final fehler =
+        await widget.verbindung.bildSenden(widget.partner, text, bild);
+    if (fehler != null) _meldung(fehler);
+  }
+
+  /// Löscht sich eine Nachricht, während sie läuft, verstummt sie.
+  void _tonPruefen() => _spieler.pruefen(
+        (id) =>
+            _nimmtAuf ||
+            widget.verbindung.nachricht(widget.partner, id) != null,
+      );
+
+  void _tonFehler(Object fehler) => _meldung(
+        fehler is TonFehler
+            ? fehler.text
+            : 'Die Aufnahme kann nicht abgespielt werden.',
+      );
+
+  Future<void> _aufnehmen() async {
+    await _spieler.beenden(); // Sonst nimmt das Mikrofon das mit auf.
+    if (mounted) setState(() => _nimmtAuf = true);
+  }
+
+  Future<void> _tonSenden(Uint8List ton) async {
+    setState(() => _nimmtAuf = false);
+    final fehler = await widget.verbindung.tonSenden(widget.partner, ton);
+    if (fehler != null) _meldung(fehler);
+  }
+
+  Future<Uint8List> _tonLaden(Nachricht n) async {
+    final ton = await widget.verbindung.anhangLesen(widget.partner, n);
+    // „Nach dem Lesen“ heißt hier: nach dem Anhören.
+    if (!n.eigene) widget.verbindung.angezeigt(widget.partner, n.id);
+    return ton;
+  }
+
+  void _bildOeffnen(Nachricht nachricht) {
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => BildSeite(
+          verbindung: widget.verbindung,
+          partner: widget.partner,
+          nachricht: nachricht,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _videoAbspielen(Video video) async {
+    await _spieler.beenden();
+    final fehler = await video.abspielen();
+    if (fehler != null) _meldung(fehler);
+  }
+
+  /// Danach ist der Chat weg, darum schließt sich auch die Seite.
+  Future<void> _kontaktTun(
+    Future<bool> Function(BuildContext, Verbindung, String, String) aktion,
+  ) async {
+    final ja = await aktion(context, widget.verbindung, widget.partner, _name);
+    if (ja && mounted) Navigator.pop(context);
+  }
+
+  /// Am PC sendet die Eingabetaste. Umschalt + Eingabe macht eine neue Zeile.
+  KeyEventResult _taste(FocusNode _, KeyEvent taste) {
+    final senden = Platform.isWindows &&
+        taste is KeyDownEvent &&
+        taste.logicalKey == LogicalKeyboardKey.enter &&
+        !HardwareKeyboard.instance.isShiftPressed;
+    if (!senden) return KeyEventResult.ignored;
+    if (_erlaubt) _senden();
+    return KeyEventResult.handled;
+  }
+
+  void _gruppeOeffnen() {
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            GruppeSeite(verbindung: widget.verbindung, id: widget.partner),
+      ),
+    );
+  }
+
+  void _sicherheitOeffnen(String name) {
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => SicherheitSeite(
+          verbindung: widget.verbindung,
+          partner: widget.partner,
+          name: name,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // false, wenn gerade eine andere Seite oder ein Menü darüber liegt.
+    final obenauf = ModalRoute.isCurrentOf(context) ?? true;
+    // Zeichnet alles neu, sobald die Verbindung notifyListeners() aufruft.
+    return ListenableBuilder(
+      listenable: widget.verbindung,
+      builder: (context, _) {
+        final gruppe = _gruppe;
+        final kontakt = widget.verbindung.kontakt(widget.partner);
+        final geprueft = kontakt?.geprueft ?? false;
+        final online = (kontakt?.online ?? false) && geprueft;
+        final name = _name;
+        return Scaffold(
+          appBar: AppBar(
+            titleSpacing: 0,
+            title: Row(
+              children: [
+                Profilbild(
+                  name: name,
+                  bild: widget.verbindung.profilbild(widget.partner),
+                  online: online,
+                  gruppe: gruppe != null,
+                  groesse: 38,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        name,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 17),
+                      ),
+                      Text(
+                        gruppe != null
+                            ? _gruppenText(gruppe)
+                            : _statusText(kontakt != null, geprueft, online),
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.normal,
+                          color: online ? Farben.minze : Farben.leise,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              if (gruppe != null)
+                IconButton(
+                  onPressed: _gruppeOeffnen,
+                  icon: const Icon(Icons.info_outline),
+                  tooltip: 'Mitglieder',
+                ),
+              if (kontakt != null && geprueft)
+                IconButton(
+                  onPressed: () => _sicherheitOeffnen(kontakt.name),
+                  icon: Icon(
+                    widget.verbindung.verglichen(widget.partner)
+                        ? Icons.verified_user
+                        : Icons.lock,
+                    color: Farben.minze,
+                  ),
+                  tooltip: 'Verschlüsselung',
+                ),
+              if (kontakt != null)
+                PopupMenuButton<void>(
+                  tooltip: 'Mehr',
+                  itemBuilder: (_) => [
+                    PopupMenuItem(
+                      onTap: () => _kontaktTun(kontaktBlockieren),
+                      child: const Text('Blockieren'),
+                    ),
+                    PopupMenuItem(
+                      onTap: () => _kontaktTun(kontaktLoeschen),
+                      child: const Text('Kontakt löschen'),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+          body: SafeArea(
+            child: Column(
+              children: [
+                Expanded(
+                  child:
+                      _liste(widget.verbindung.chat(widget.partner), obenauf),
+                ),
+                _fristWahl(),
+                if (_nimmtAuf)
+                  AufnahmeLeiste(
+                    spieler: _spieler,
+                    onSenden: _tonSenden,
+                    onVerwerfen: () => setState(() => _nimmtAuf = false),
+                    onFehler: _tonFehler,
+                  )
+                else
+                  _eingabe(_erlaubt),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  /// Wer mitliest: nur die, die der Einladung zugestimmt haben.
+  String _gruppenText(Gruppe gruppe) {
+    if (!widget.verbindung.verbunden) return 'Keine Verbindung zum Server';
+    final dabei = [
+      for (final m in gruppe.mitglieder)
+        if (m.dabei == Dabei.ja) widget.verbindung.nameIn(gruppe, m.code),
+    ];
+    return dabei.length > 1 ? dabei.join(', ') : 'Noch ist niemand beigetreten';
+  }
+
+  String _statusText(bool istKontakt, bool geprueft, bool online) {
+    if (!widget.verbindung.verbunden) return 'Keine Verbindung zum Server';
+    if (!istKontakt) return 'Ihr seid nicht mehr verbunden';
+    if (!geprueft) return 'ACHTUNG: Schlüssel passt nicht zum Code!';
+    return online ? 'online' : 'offline, bekommt Nachrichten später';
+  }
+
+  Widget _liste(List<Nachricht> nachrichten, bool obenauf) {
+    if (nachrichten.isEmpty) return _leer();
+    return ListView.builder(
+      // reverse: Die Liste beginnt unten, die neueste Nachricht ist
+      // dadurch immer sichtbar.
+      reverse: true,
+      // Nichts auf Vorrat zeichnen: Was gezeichnet wird, gilt als gelesen.
+      scrollCacheExtent: const ScrollCacheExtent.pixels(0),
+      padding: const EdgeInsets.all(12),
+      itemCount: nachrichten.length,
+      itemBuilder: (context, index) {
+        final nachricht = nachrichten[nachrichten.length - 1 - index];
+        if (nachricht.istHinweis) return _hinweis(nachricht);
+        return _Angezeigt(
+          key: ValueKey(nachricht.id),
+          // Ein Bild gilt erst als gesehen, wenn man es öffnet, und eine
+          // Aufnahme mit „nach dem Lesen“ erst, wenn man sie abspielt.
+          onAngezeigt: !obenauf ||
+                  nachricht.eigene ||
+                  nachricht.gesehen ||
+                  !(nachricht.anhang?.da ?? true) ||
+                  (nachricht.nachLesen && nachricht.anhang != null)
+              ? null
+              : () => widget.verbindung.angezeigt(widget.partner, nachricht.id),
+          child: _blase(nachricht),
+        );
+      },
+    );
+  }
+
+  Widget _leer() {
+    final wer = _gruppe == null ? 'ihr beide' : 'die Mitglieder';
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(40),
+        child: Column(
+          children: [
+            const Fuchs(breite: 88),
+            const SizedBox(height: 24),
+            Text(
+              'Hier steht gerade nichts. Was ihr schreibt, können nur $wer '
+              'lesen, und es löscht sich von selbst.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Farben.leise),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _hinweis(Nachricht nachricht) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Text(
+        nachricht.text,
+        textAlign: TextAlign.center,
+        style: const TextStyle(fontSize: 12, color: Colors.white60),
+      ),
+    );
+  }
+
+  Widget _blase(Nachricht nachricht) {
+    final eigene = nachricht.eigene;
+    return Align(
+      alignment: eigene ? Alignment.centerRight : Alignment.centerLeft,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 300),
+        margin: const EdgeInsets.symmetric(vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(
+          color: eigene ? Farben.eigeneBlase : Farben.fremdeBlase,
+          // Die spitze Ecke zeigt zu dem, der geschrieben hat.
+          borderRadius: BorderRadius.circular(18).copyWith(
+            bottomRight: eigene ? const Radius.circular(4) : null,
+            bottomLeft: eigene ? null : const Radius.circular(4),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (nachricht.von case final von?)
+              Text(
+                widget.verbindung.nameIn(_gruppe, von),
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: Farben.fuchs,
+                ),
+              ),
+            ...switch (nachricht.anhang) {
+              final Bild bild => [
+                  nachricht.eigene
+                      ? _bild(nachricht, bild)
+                      : _verdecktesBild(nachricht, bild),
+                ],
+              final Aufnahme ton => [_ton(nachricht, ton)],
+              null => const [],
+            },
+            if (nachricht.text.isNotEmpty)
+              Text(
+                nachricht.text,
+                style: const TextStyle(fontSize: 16, color: Colors.white),
+              ),
+            for (final video in Video.finden(nachricht.text)) _video(video),
+            _fusszeile(nachricht),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Erst beim Antippen wird etwas geladen. Vorher erfährt YouTube oder TikTok
+  /// nichts.
+  Widget _video(Video video) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Material(
+        color: Colors.black26,
+        borderRadius: BorderRadius.circular(10),
+        clipBehavior: Clip.antiAlias,
+        child: ListTile(
+          onTap: () => _videoAbspielen(video),
+          leading: const Icon(Icons.play_circle, size: 36, color: Colors.white),
+          title: const Text('Video ansehen'),
+          subtitle: Text(
+            '${video.dienst} erfährt dabei deine IP-Adresse.',
+            style: const TextStyle(color: Colors.white70),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _ton(Nachricht nachricht, Aufnahme ton) {
+    final fortschritt = widget.verbindung.fortschritt(nachricht.id);
+    return Column(
+      children: [
+        TonLeiste(
+          spieler: _spieler,
+          id: nachricht.id,
+          wellenform: ton.wellenform,
+          dauer: Ton.dauer(ton.groesse),
+          laden: ton.da ? () => _tonLaden(nachricht) : null,
+          onFehler: _tonFehler,
+        ),
+        if (fortschritt != null || !ton.da)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: LinearProgressIndicator(
+              value: fortschritt,
+              color: Colors.white,
+              backgroundColor: Colors.white24,
+              semanticsLabel: 'Sprachnachricht wird übertragen',
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// Bilder von anderen sieht man nur einmal, und erst nach dem Antippen.
+  Widget _verdecktesBild(Nachricht nachricht, Bild bild) {
+    final fortschritt = widget.verbindung.fortschritt(nachricht.id);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Material(
+        color: Colors.black26,
+        borderRadius: BorderRadius.circular(10),
+        clipBehavior: Clip.antiAlias,
+        child: ListTile(
+          onTap: bild.da ? () => _bildOeffnen(nachricht) : null,
+          leading: bild.da
+              ? const Icon(Icons.image, size: 36, color: Colors.white)
+              : SizedBox.square(
+                  dimension: 36,
+                  child: CircularProgressIndicator(
+                    value: fortschritt == 0 ? null : fortschritt,
+                    color: Colors.white,
+                    semanticsLabel: 'Bild wird übertragen',
+                  ),
+                ),
+          title: Text(bild.da ? 'Bild ansehen' : 'Bild wird geladen'),
+          subtitle: Text(
+            'Geht einmal, für ${Frist.bildzeit.inSeconds} Sekunden.',
+            style: const TextStyle(color: Colors.white70),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _bild(Nachricht nachricht, Bild bild) {
+    final fortschritt = widget.verbindung.fortschritt(nachricht.id);
+    // Sehr lange oder breite Bilder in der Blase etwas beschneiden.
+    final form = (bild.breite / bild.hoehe).clamp(0.6, 2.0);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: AspectRatio(
+          aspectRatio: form,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              const ColoredBox(color: Colors.black26),
+              if (bild.da)
+                GestureDetector(
+                  onTap: () => _bildOeffnen(nachricht),
+                  child: BildAnzeige(
+                    key: ValueKey('bild-${nachricht.id}'),
+                    verbindung: widget.verbindung,
+                    partner: widget.partner,
+                    nachricht: nachricht,
+                    bildpunkte: 1200,
+                    form: BoxFit.cover,
+                  ),
+                ),
+              if (fortschritt != null || !bild.da)
+                Center(
+                  child: Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: const BoxDecoration(
+                      color: Colors.black54,
+                      shape: BoxShape.circle,
+                    ),
+                    child: CircularProgressIndicator(
+                      value: fortschritt == 0 ? null : fortschritt,
+                      color: Colors.white,
+                      semanticsLabel: 'Bild wird übertragen',
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Uhrzeit, Restzeit und bei eigenen Nachrichten der Stand.
+  Widget _fusszeile(Nachricht nachricht) {
+    final wartetAufLesen = nachricht.nachLesen && !nachricht.gesehen;
+    final rest = wartetAufLesen
+        ? switch (nachricht.anhang) {
+            null => 'bis zum Lesen',
+            Bild() => 'bis zum Ansehen',
+            Aufnahme() => 'bis zum Anhören',
+          }
+        : restText(widget.verbindung.rest(nachricht));
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(
+          child: Text(
+            '${nachricht.uhrzeit} · $rest',
+            style: const TextStyle(fontSize: 11, color: Colors.white70),
+          ),
+        ),
+        if (nachricht.eigene) ...[
+          const SizedBox(width: 4),
+          _standSymbol(nachricht.stand),
+        ],
+      ],
+    );
+  }
+
+  Widget _standSymbol(Stand stand) {
+    final (symbol, farbe, text) = switch (stand) {
+      Stand.wartet => (Icons.schedule, Colors.white70, 'Wartet auf Verbindung'),
+      Stand.angenommen => (Icons.check, Colors.white70, 'Beim Server'),
+      Stand.zugestellt => (Icons.done_all, Colors.white, 'Zugestellt'),
+      Stand.abgelehnt => (Icons.error, Colors.yellowAccent, 'Nicht gesendet'),
+    };
+    return Icon(symbol, size: 14, color: farbe, semanticLabel: text);
+  }
+
+  /// Zeigt die Löschfrist. Antippen öffnet die Auswahl.
+  Widget _fristWahl() {
+    final frist = widget.verbindung.fristFuer(widget.partner);
+    return PopupMenuButton<Frist>(
+      tooltip: 'Löschfrist ändern',
+      onSelected: (neu) => widget.verbindung.fristSetzen(widget.partner, neu),
+      itemBuilder: (_) => [
+        for (final f in Frist.values)
+          CheckedPopupMenuItem(
+            value: f,
+            checked: f == frist,
+            child: Text('Nach ${f.text}'),
+          ),
+      ],
+      child: Container(
+        color: Farben.leiste,
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(Icons.timer_outlined, size: 16, color: Farben.fuchs),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                'Neue Nachrichten löschen sich nach ${frist.text}',
+                style: const TextStyle(fontSize: 12, color: Colors.white70),
+              ),
+            ),
+            const Icon(Icons.arrow_drop_down, size: 16, color: Colors.white70),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _eingabe(bool erlaubt) {
+    VoidCallback? bild(Future<SauberesBild?> Function() quelle) =>
+        erlaubt && !_waehlt ? () => _bildSenden(quelle) : null;
+    return Container(
+      color: Farben.leiste,
+      padding: const EdgeInsets.all(8),
+      child: Row(
+        children: [
+          IconButton(
+            onPressed: bild(Bildwahl.waehlen),
+            icon: const Icon(Icons.image_outlined),
+            color: Farben.fuchs,
+            tooltip: 'Bild senden',
+          ),
+          if (Bildwahl.kamera)
+            IconButton(
+              onPressed: bild(Bildwahl.aufnehmen),
+              icon: const Icon(Icons.photo_camera_outlined),
+              color: Farben.fuchs,
+              tooltip: 'Foto aufnehmen',
+            ),
+          Expanded(
+            child: Focus(
+              canRequestFocus: false,
+              onKeyEvent: _taste,
+              child: TextField(
+                controller: _textFeld,
+                minLines: 1,
+                maxLines: 4,
+                maxLength: 1000,
+                textCapitalization: TextCapitalization.sentences,
+                // Die Tastatur soll sich nichts aus dem Chat merken.
+                enableIMEPersonalizedLearning: false,
+                decoration: const InputDecoration(
+                  hintText: 'Nachricht',
+                  counterText: '', // Zeichenzähler ausblenden
+                  isDense: true,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          // Ohne Text wird aus „Senden“ das Mikrofon.
+          ValueListenableBuilder(
+            valueListenable: _textFeld,
+            builder: (context, feld, _) => feld.text.trim().isEmpty
+                ? IconButton.filled(
+                    onPressed: erlaubt ? _aufnehmen : null,
+                    icon: const Icon(Icons.mic),
+                    tooltip: 'Sprachnachricht aufnehmen',
+                  )
+                : IconButton.filled(
+                    onPressed: erlaubt ? _senden : null,
+                    icon: const Icon(Icons.send),
+                    tooltip: 'Senden',
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Meldet einmal, dass sein Inhalt auf dem Bildschirm erschienen ist.
+class _Angezeigt extends StatefulWidget {
+  final VoidCallback? onAngezeigt;
+  final Widget child;
+
+  const _Angezeigt({super.key, required this.onAngezeigt, required this.child});
+
+  @override
+  State<_Angezeigt> createState() => _AngezeigtState();
+}
+
+class _AngezeigtState extends State<_Angezeigt> {
+  @override
+  void initState() {
+    super.initState();
+    _melden();
+  }
+
+  // Kam die Nachricht im Hintergrund an, wird nach dem Zurückkommen neu
+  // gezeichnet. Dann versuchen wir es noch einmal.
+  @override
+  void didUpdateWidget(_Angezeigt alt) {
+    super.didUpdateWidget(alt);
+    _melden();
+  }
+
+  void _melden() {
+    final melden = widget.onAngezeigt;
+    if (melden == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) melden();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}

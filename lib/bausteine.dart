@@ -1,0 +1,185 @@
+import 'dart:typed_data';
+
+import 'package:material_ui/material_ui.dart';
+
+import 'farben.dart';
+
+/// Kleine Bausteine, die auf mehreren Seiten vorkommen.
+
+/// Fragt nach und gibt true zurück, wenn bestätigt wurde. [oben] steht noch
+/// über dem Text.
+Future<bool> nachfragen(
+  BuildContext context,
+  String titel,
+  String text,
+  String knopf, {
+  Widget? oben,
+}) async {
+  final antwort = await showDialog<bool>(
+    context: context,
+    builder: (dialog) => AlertDialog(
+      title: Text(titel),
+      scrollable: true,
+      content: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [?oben, Text(text)],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialog, false),
+          child: const Text('Abbrechen'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(dialog, true),
+          child: Text(knopf),
+        ),
+      ],
+    ),
+  );
+  return antwort ?? false;
+}
+
+/// Rundes Bild oder der erste Buchstabe. Mit Punkt, wenn jemand online ist.
+/// Bei Gruppen steht statt des Buchstabens ein Symbol.
+class Profilbild extends StatelessWidget {
+  final String name;
+  final Uint8List? bild;
+  final bool online;
+  final bool gruppe;
+  final double groesse;
+
+  const Profilbild({
+    super.key,
+    required this.name,
+    this.bild,
+    this.online = false,
+    this.gruppe = false,
+    this.groesse = 44,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final bild = this.bild;
+    // Nur Schmuck. Den Namen liest ein Screenreader schon daneben vor.
+    return ExcludeSemantics(
+      child: SizedBox.square(
+        dimension: groesse,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Farben.fremdeBlase,
+                border: Border.all(color: Farben.fuchs, width: 1.5),
+              ),
+              child: Center(
+                child: gruppe
+                    ? Icon(Icons.groups, size: groesse * 0.55, color: Colors.white)
+                    : Text(
+                        // Ohne das „~“ vor fremden Namen
+                        name.replaceFirst('~', '').characters.first.toUpperCase(),
+                        textScaler: TextScaler.noScaling,
+                        style: TextStyle(
+                          fontSize: groesse * 0.42,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white,
+                        ),
+                      ),
+              ),
+            ),
+            if (bild != null)
+              Padding(
+                padding: const EdgeInsets.all(1.5),
+                child: ClipOval(
+                  child: Image.memory(
+                    bild,
+                    fit: BoxFit.cover,
+                    gaplessPlayback: true,
+                    // Kaputt? Dann bleibt der Buchstabe zu sehen.
+                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                  ),
+                ),
+              ),
+            if (online)
+              Align(
+                alignment: Alignment.bottomRight,
+                child: Container(
+                  width: groesse * 0.3,
+                  height: groesse * 0.3,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Farben.minze,
+                    border: Border.all(color: Farben.hintergrund, width: 2),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Der Fuchs aus dem Hintergrundbild, aus Linien gezeichnet.
+class Fuchs extends StatelessWidget {
+  final double breite;
+  const Fuchs({super.key, this.breite = 120});
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+        size: Size(breite, breite * 0.94),
+        painter: const _FuchsMaler(),
+      );
+}
+
+class _FuchsMaler extends CustomPainter {
+  const _FuchsMaler();
+
+  // Punkte von 0 bis 1. Die rechte Hälfte ist gespiegelt.
+  static const _ohr = Offset(0.09, 0);
+  static const _innen = Offset(0.35, 0.29);
+  static const _stirn = Offset(0.5, 0.32);
+  static const _auge = Offset(0.32, 0.55);
+  static const _wange = Offset(0, 0.61);
+  static const _kiefer = Offset(0.385, 0.84);
+  static const _nase = Offset(0.5, 1);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final linie = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = size.width * 0.018
+      ..strokeCap = StrokeCap.round;
+    for (final gespiegelt in [false, true]) {
+      Offset p(Offset o) => Offset(
+            (gespiegelt ? 1 - o.dx : o.dx) * size.width,
+            o.dy * size.height,
+          );
+      void strecke(Offset von, Offset bis, Color farbe) =>
+          canvas.drawLine(p(von), p(bis), linie..color = farbe);
+
+      canvas.drawPath(
+        Path()..addPolygon([p(_ohr), p(_innen), p(_auge)], true),
+        Paint()..color = Farben.fuchs.withValues(alpha: 0.25),
+      );
+      strecke(_ohr, _innen, Farben.fuchs);
+      strecke(_ohr, _auge, Farben.fuchs);
+      strecke(_ohr, _wange, Farben.fuchs);
+      strecke(_wange, _auge, Farben.fuchs);
+      strecke(_wange, _kiefer, Farben.fuchs);
+      strecke(_innen, _auge, Farben.minze);
+      strecke(_innen, _stirn, Farben.minze);
+      strecke(_stirn, _auge, Farben.minze);
+      strecke(_auge, _kiefer, Farben.minze);
+      strecke(_kiefer, _nase, Farben.minze);
+      strecke(_auge, const Offset(0.5, 0.55), Farben.minze);
+      for (final o in [_ohr, _innen, _wange]) {
+        canvas.drawCircle(p(o), size.width * 0.022, Paint()..color = Farben.fuchs);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_FuchsMaler alt) => false;
+}

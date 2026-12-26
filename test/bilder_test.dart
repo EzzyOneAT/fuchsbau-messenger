@@ -1,0 +1,457 @@
+// Zeichnet jede Seite als Bild nach build\bilder\. So sieht man das Design,
+// ohne die App zu starten. Nebenbei schlägt der Test fehl, wenn auf einem
+// kleinen Handy mit großer Schrift irgendwo etwas über den Rand läuft.
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:fuchsbau_messenger/bild_saeubern.dart';
+import 'package:fuchsbau_messenger/bild_seite.dart';
+import 'package:fuchsbau_messenger/blockierte_seite.dart';
+import 'package:fuchsbau_messenger/chat_seite.dart';
+import 'package:fuchsbau_messenger/dateien.dart';
+import 'package:fuchsbau_messenger/einladen_seite.dart';
+import 'package:fuchsbau_messenger/einstellungen_seite.dart';
+import 'package:fuchsbau_messenger/farben.dart';
+import 'package:fuchsbau_messenger/gruppe.dart';
+import 'package:fuchsbau_messenger/gruppe_seite.dart';
+import 'package:fuchsbau_messenger/hinzufuegen_seite.dart';
+import 'package:fuchsbau_messenger/kontakte_seite.dart';
+import 'package:fuchsbau_messenger/krypto/krypto.dart';
+import 'package:fuchsbau_messenger/krypto/tresor.dart';
+import 'package:fuchsbau_messenger/modelle.dart';
+import 'package:fuchsbau_messenger/nachricht.dart';
+import 'package:fuchsbau_messenger/neues.dart';
+import 'package:fuchsbau_messenger/profil_seite.dart';
+import 'package:fuchsbau_messenger/profilbilder.dart';
+import 'package:fuchsbau_messenger/server_seite.dart';
+import 'package:fuchsbau_messenger/sicherung_seite.dart';
+import 'package:fuchsbau_messenger/sperre.dart';
+import 'package:fuchsbau_messenger/start_seite.dart';
+import 'package:fuchsbau_messenger/ton.dart';
+import 'package:fuchsbau_messenger/update.dart';
+import 'package:fuchsbau_messenger/verbindung.dart';
+import 'package:libsignal/libsignal.dart';
+import 'package:material_ui/material_ui.dart';
+
+const anna = 'FUX-7TQH-34K5-AJRB-6Y92';
+const ben = 'FUX-3N5C-VWB2-P733-UX88';
+const clara = 'FUX-AAAA-BBBB-CCCC-DDDD';
+const ich = 'FUX-9QXD-4TRW-H6PA-7K2M';
+const bau = 'Gruppe_Fuchsbau1';
+
+class _Einlader extends Verbindung {
+  @override
+  Future<String?> einladen() async => 'EIN-7K2M-9QXD-4TRW-H6PA';
+}
+
+void main() => group('Bilder', _tests);
+
+/// Ein buntes Profilbild.
+Uint8List _verlauf(int farbe) {
+  const k = Profilbilder.kante;
+  return Profilbilder.packen(
+    Uint8List.fromList([
+      for (var y = 0; y < k; y++)
+        for (var x = 0; x < k; x++) ...[farbe + x ~/ 2, 90 + y ~/ 2, 200 - farbe, 255],
+    ]).buffer,
+    k,
+    k,
+  );
+}
+
+void _tests() {
+  setUpAll(() async {
+    HttpOverrides.global = null;
+    await LibSignal.init();
+    // Echte Schriften laden. Ohne sie zeichnen Tests nur Kästchen.
+    final liste = jsonDecode(await rootBundle.loadString('FontManifest.json'));
+    for (final schrift in (liste as List).cast<Map<String, dynamic>>()) {
+      final lader = FontLoader(schrift['family'] as String);
+      for (final datei in schrift['fonts'] as List) {
+        lader.addFont(rootBundle.load((datei as Map)['asset'] as String));
+      }
+      await lader.load();
+    }
+    final windows = File(r'C:\Windows\Fonts\segoeui.ttf');
+    if (windows.existsSync()) {
+      final daten = ByteData.sublistView(windows.readAsBytesSync());
+      for (final name in ['Roboto', 'monospace']) {
+        await (FontLoader(name)..addFont(Future.value(daten))).load();
+      }
+    }
+  });
+
+  final konto = Konto(
+    name: 'Fabian',
+    code: ich,
+    geheim: 'x',
+    adresse: Uri.parse('wss://192.168.8.20:8765'),
+    serverCode: 'SRV-7K2M-9QXD-4TRW-H6PA',
+    fingerabdruck: 'x',
+  );
+
+  Future<Verbindung> beispiel(
+    WidgetTester tester, {
+    bool leer = false,
+    bool mitTon = false,
+    bool neues = false,
+    bool blockiert = false,
+  }) async {
+    final krypto = (await tester.runAsync(() {
+      final jetzt = DateTime.now().toUtc();
+      Nachricht n(int nr, bool eigene, String text, int minuten,
+              {Stand stand = Stand.zugestellt, bool nachLesen = false}) =>
+          Nachricht(
+            id: 'nachricht-$nr',
+            nr: nr,
+            eigene: eigene,
+            text: text,
+            zeit: jetzt.subtract(Duration(minutes: minuten)),
+            ablauf: jetzt.add(Duration(hours: 24, minutes: -minuten)),
+            stand: stand,
+            nachLesen: nachLesen,
+          );
+      Nachricht ton(int nr, bool eigene, {required bool da}) => Nachricht(
+            id: 'nachricht-$nr',
+            nr: nr,
+            eigene: eigene,
+            text: '',
+            zeit: jetzt,
+            ablauf: jetzt.add(const Duration(hours: 24)),
+            stand: Stand.zugestellt,
+            nachLesen: !da,
+            anhang: Aufnahme(
+              schluessel: Uint8List(32),
+              stuecke: 1,
+              groesse: 23 * Ton.bytesProSekunde,
+              da: da,
+              wellenform: Uint8List.fromList(
+                [for (var i = 0; i < Ton.balken; i++) (i * 67 + nr * 31) % 256],
+              ),
+            ),
+          );
+      Uint8List alsBytes(Object json) =>
+          Uint8List.fromList(utf8.encode(jsonEncode(json)));
+      Gruppe gruppe(String id, String name, String chef) => Gruppe(
+            id: id,
+            name: name,
+            chef: chef,
+            nr: 1,
+            beigetreten: chef == ich,
+            mitglieder: const [
+              Mitglied(ich, 'Fabian', Dabei.ja),
+              Mitglied(anna, 'Anna', Dabei.ja),
+              Mitglied(clara, 'Clara', Dabei.ja),
+              Mitglied(ben, 'Ben'),
+            ],
+          );
+      Nachricht inGruppe(int nr, String? von, String text) => Nachricht(
+            id: 'gruppe-$nr',
+            nr: nr,
+            eigene: von == null,
+            text: text,
+            zeit: jetzt,
+            ablauf: jetzt.add(const Duration(hours: 24)),
+            von: von,
+            stand: Stand.zugestellt,
+          );
+      return Krypto.neu(Tresor.imSpeicher({
+        if (!leer) ...{
+          'profilbild/ich': _verlauf(0),
+          if (blockiert) ...{
+            'blockiert/$clara': utf8.encode('Clara'),
+            'blockiert/$anna': utf8.encode('Anna'),
+          },
+          if (!neues)
+            'einstellung/neues_gesehen': utf8.encode(
+              neuesLesen(File('assets/neues.txt').readAsStringSync()).first.version,
+            ),
+          'profilbild/$anna': _verlauf(120),
+          'gruppe/$bau': alsBytes(gruppe(bau, 'Fuchsbau-Runde', ich).zuJson()),
+          'gruppe/Gruppe_Skiurlaub':
+              alsBytes(gruppe('Gruppe_Skiurlaub', 'Skiurlaub', anna).zuJson()),
+          for (final m in [
+            inGruppe(1, anna, 'Schaut mal: https://youtu.be/dQw4w9WgXcQ '
+                'und https://www.tiktok.com/@fuchs/video/6718335390845095173'),
+            inGruppe(2, clara, 'Ich! Und ich bringe Kuchen mit.'),
+            inGruppe(3, null, 'Perfekt, dann bis Samstag'),
+          ])
+            'chat/$bau/${m.id}': alsBytes(m.zuJson()),
+        },
+        if (!leer)
+          for (final m in [
+            n(1, false, 'Hey, bist du heute noch online? 🦊', 95),
+            n(2, true, 'Ja, bis ca. 22 Uhr!', 90),
+            n(3, false, 'Super. Ich schick dir später den Plan für morgen, dann '
+                'können wir alles in Ruhe durchgehen.', 88),
+            n(4, true, 'Passt 👍', 12),
+            n(5, true, 'Das hier verschwindet nach dem Lesen', 3,
+                stand: Stand.angenommen, nachLesen: true),
+            n(6, true, 'Und das wartet noch', 1, stand: Stand.wartet),
+            if (mitTon) ...[
+              ton(7, false, da: true),
+              ton(8, true, da: true),
+              ton(9, false, da: false),
+            ],
+          ])
+            'chat/$anna/${m.id}':
+                alsBytes(m.zuJson()),
+      }));
+    }))!;
+    final v = Verbindung()..starten(konto, krypto);
+    v.verbunden = true;
+    if (!leer) {
+      v.kontakte = const [
+        Kontakt(code: anna, name: 'Anna', online: true, geprueft: true),
+        Kontakt(code: ben, name: 'Ben', geprueft: true),
+      ];
+      v.anfragen = const [
+        Kontakt(code: 'FUX-JJJJ-KKKK-MMMM-NNNN', name: 'David'),
+      ];
+      v.gesendet = ['FUX-EEEE-FFFF-GGGG-HHHH'];
+    }
+    return v;
+  }
+
+  final foto = bildSaeubern(
+    File('assets/bilder/hintergrund_handy.png').readAsBytesSync(),
+  );
+
+  /// Ein Chat, in dem ein Bild da ist und eins noch heruntergeladen wird.
+  Future<Verbindung> mitBildern(WidgetTester tester) async {
+    final krypto = (await tester.runAsync(() async {
+      final jetzt = DateTime.now().toUtc();
+      final tresor = Tresor.imSpeicher();
+      final krypto = await Krypto.neu(tresor);
+      final dateien = Dateien(tresor.dateiOrdner);
+      final d1 = await dateien.ablegen(anna, 'bild-1', foto.bytes);
+      final d3 = await dateien.ablegen(anna, 'bild-3', foto.bytes);
+      Nachricht n(int nr, bool eigene, String text, {required bool da}) =>
+          Nachricht(
+            id: 'bild-$nr',
+            nr: -nr, // Das eigene Bild steht ganz unten.
+            eigene: eigene,
+            text: text,
+            zeit: jetzt,
+            ablauf: jetzt.add(const Duration(hours: 24)),
+            anhang: Bild(
+              schluessel: (nr == 1 ? d1 : d3).schluessel,
+              stuecke: d1.stuecke,
+              groesse: foto.bytes.length,
+              breite: da ? foto.breite : 4000,
+              hoehe: da ? foto.hoehe : 3000,
+              da: da,
+            ),
+          );
+      await tresor.transaktion(() async {
+        for (final m in [
+          n(1, true, 'Mein neues Hintergrundbild', da: true),
+          n(2, false, '', da: false),
+          n(3, false, 'Und das ist meins', da: true),
+        ]) {
+          tresor.schreiben('chat/$anna/${m.id}',
+              Uint8List.fromList(utf8.encode(jsonEncode(m.zuJson()))));
+        }
+      });
+      return krypto;
+    }))!;
+    addTearDown(() => krypto.tresor.dateiOrdner.deleteSync(recursive: true));
+    return Verbindung()
+      ..starten(konto, krypto)
+      ..verbunden = true
+      ..kontakte = const [
+        Kontakt(code: anna, name: 'Anna', online: true, geprueft: true),
+      ];
+  }
+
+  Future<void> nichts() async {}
+  final seiten = <String, Widget Function(Verbindung)>{
+    'start': (_) => StartSeite(
+          onAnlegen: (_, _, _, _) async {},
+          onZurueckholen: (_, _) async {},
+        ),
+    'kontakte': (v) => KontakteSeite(
+          konto: konto,
+          verbindung: v,
+          onKontoGeaendert: (_) => nichts(),
+          onAbmelden: nichts,
+        ),
+    'neues': (v) => KontakteSeite(
+          konto: konto,
+          verbindung: v,
+          onKontoGeaendert: (_) => nichts(),
+          onAbmelden: nichts,
+        ),
+    'update': (v) => KontakteSeite(
+          konto: konto,
+          verbindung: v,
+          onKontoGeaendert: (_) => nichts(),
+          onAbmelden: nichts,
+        ),
+    'update_problem': (v) => KontakteSeite(
+          konto: konto,
+          verbindung: v,
+          onKontoGeaendert: (_) => nichts(),
+          onAbmelden: nichts,
+        ),
+    'update_laedt': (v) => KontakteSeite(
+          konto: konto,
+          verbindung: v,
+          onKontoGeaendert: (_) => nichts(),
+          onAbmelden: nichts,
+        ),
+    'leer': (v) => KontakteSeite(
+          konto: konto,
+          verbindung: v,
+          onKontoGeaendert: (_) => nichts(),
+          onAbmelden: nichts,
+        ),
+    'chat': (v) => ChatSeite(verbindung: v, partner: anna),
+    'chat_leer': (v) => ChatSeite(verbindung: v, partner: ben),
+    'chat_gruppe': (v) => ChatSeite(verbindung: v, partner: bau),
+    'gruppe': (v) => GruppeSeite(verbindung: v, id: bau),
+    'gruppe_neu': (v) => GruppeBearbeitenSeite(verbindung: v),
+    'chat_ton': (v) => ChatSeite(verbindung: v, partner: anna),
+    'chat_bild': (v) => ChatSeite(verbindung: v, partner: anna),
+    'bild_voll': (v) => BildSeite(
+          verbindung: v,
+          partner: anna,
+          nachricht: v.nachricht(anna, 'bild-1')!,
+        ),
+    'bild_einmal': (v) => BildSeite(
+          verbindung: v,
+          partner: anna,
+          nachricht: v.nachricht(anna, 'bild-3')!,
+        ),
+    'vorschau': (_) => VorschauSeite(bild: foto, empfaenger: 'Anna'),
+    'einstellungen': (v) => EinstellungenSeite(
+          konto: konto,
+          verbindung: v,
+          onKontoGeaendert: (_) => nichts(),
+          onAbmelden: nichts,
+        ),
+    'profil': (v) => ProfilSeite(konto: konto, verbindung: v),
+    'profil_neu': (v) => ProfilSeite(konto: konto, verbindung: v),
+    'sichern': (v) => SicherungSeite(verbindung: v),
+    'sichern_passwort': (v) => SicherungSeite(verbindung: v),
+    'zurueckholen': (_) => WiederherstellenSeite(onHolen: (_, _) async {}),
+    'blockiert': (v) => BlockierteSeite(verbindung: v),
+    'blockiert_leer': (v) => BlockierteSeite(verbindung: v),
+    'menue': (v) => KontakteSeite(
+          konto: konto,
+          verbindung: v,
+          onKontoGeaendert: (_) => nichts(),
+          onAbmelden: nichts,
+        ),
+    'sperre': (_) => SperreSeite(onEntsperren: () {}),
+    'server': (_) => ServerSeite(
+          konto: konto,
+          onKontoGeaendert: (_) => nichts(),
+        ),
+    'einladen': (_) => EinladenSeite(konto: konto, verbindung: _Einlader()),
+    'hinzufuegen': (v) =>
+        HinzufuegenSeite(verbindung: v, meinCode: konto.code),
+  };
+
+  for (final (art, groesse, dichte, schrift) in [
+    ('', const Size(1080, 2340), 3.0, 1.0),
+    ('_klein', const Size(640, 1280), 2.0, 2.0),
+  ]) {
+    for (final MapEntry(key: name, value: bauen) in seiten.entries) {
+      testWidgets('$name$art', (tester) async {
+        tester.view
+          ..physicalSize = groesse
+          ..devicePixelRatio = dichte;
+        tester.platformDispatcher.textScaleFactorTestValue = schrift;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearAllTestValues);
+
+        final v = name.contains('bild')
+            ? await mitBildern(tester)
+            : await beispiel(
+                tester,
+                leer: name == 'leer',
+                mitTon: name == 'chat_ton',
+                neues: name == 'neues',
+                blockiert: name == 'blockiert',
+              );
+        if (name.contains('update')) {
+          v.updater.neu = const UpdateAngaben(12, '0.10.2', 'Schönere Farben', {});
+          if (name == 'update_laedt') v.updater.fortschritt = 0.42;
+          if (name == 'update_problem') {
+            v.updater.installieren = (_) async =>
+                throw PlatformException(code: 'blockiert', message: 'INSTALL_FAILED_ABORTED');
+            await v.updater.starten(File('x'));
+          }
+        }
+        rootBundle.clear(); // sonst hängt der nächste Test am alten
+        final rahmen = GlobalKey();
+        await tester.pumpWidget(RepaintBoundary(
+          key: rahmen,
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: fuchsbauDesign(),
+            home: bauen(v),
+          ),
+        ));
+        if (name == 'menue') {
+          await tester.pump();
+          await tester.scrollUntilVisible(find.text('Ben'), 100,
+              scrollable: find.byType(Scrollable).first);
+          await tester.drag(find.byType(ListView), const Offset(0, -150));
+          await tester.pump();
+          await tester.longPress(find.text('Ben'));
+          await tester.pump();
+          expect(find.text('Kontakt löschen'), findsOneWidget);
+        }
+        if (name == 'sichern_passwort') {
+          const kanal = MethodChannel('fuchsbau/sperre');
+          final bote = tester.binding.defaultBinaryMessenger;
+          bote.setMockMethodCallHandler(kanal, (_) async => 'ja');
+          addTearDown(() => bote.setMockMethodCallHandler(kanal, null));
+          await tester.ensureVisible(find.text('Sicherung erstellen'));
+          await tester.tap(find.text('Sicherung erstellen'));
+        }
+        if (name == 'profil_neu') {
+          const kanal = MethodChannel('fuchsbau/bilder');
+          final bote = tester.binding.defaultBinaryMessenger;
+          bote.setMockMethodCallHandler(kanal, (_) async => foto.bytes);
+          addTearDown(() => bote.setMockMethodCallHandler(kanal, null));
+          await tester.pump();
+          await tester.ensureVisible(find.text('Bild auswählen'));
+          await tester.tap(find.text('Bild auswählen'));
+        }
+        // Jedes Stück eines Bildes braucht eine eigene Runde.
+        for (var i = 0; i < (name.contains(RegExp('bild|profil')) ? 60 : 8); i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        if (name.contains('bild')) {
+          // Das entschlüsselte Bild muss wirklich gezeichnet sein.
+          final gezeichnet = tester
+              .widgetList<RawImage>(find.byType(RawImage))
+              .where((bild) => bild.image != null);
+          expect(gezeichnet, isNotEmpty);
+        }
+        await tester.runAsync(() async {
+          final flaeche = rahmen.currentContext!.findRenderObject()!
+              as RenderRepaintBoundary;
+          final bild = await flaeche.toImage(pixelRatio: 1.5);
+          final png = await bild.toByteData(format: ui.ImageByteFormat.png);
+          File('build/bilder/$name$art.png')
+            ..createSync(recursive: true)
+            ..writeAsBytesSync(png!.buffer.asUint8List());
+        });
+        await tester.pumpWidget(const SizedBox());
+        v.beenden();
+        await tester.pump(const Duration(seconds: 40));
+      });
+    }
+  }
+}

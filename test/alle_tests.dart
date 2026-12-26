@@ -1,0 +1,29 @@
+// Startet alle Tests mit EINEM Klick: auf den grünen Doppelpfeil unten.
+// Nur oberflaeche_test.dart muss einzeln laufen: Oberflächen-Tests schalten
+// das echte Netz ab, und das brauchen die Server-Tests.
+// Die Berichte liegen danach in build\angriffe_*.txt.
+import 'package:flutter_test/flutter_test.dart';
+
+import 'angriffe_test.dart' as angriffe;
+import 'bild_saeubern_test.dart' as bilder;
+import 'boeser_server_test.dart' as server;
+import 'gruppen_test.dart' as gruppen;
+import 'hilfsfunktionen_test.dart' as hilfe;
+import 'loeschen_test.dart' as loeschen;
+import 'profilbilder_test.dart' as profil;
+import 'sicherung_test.dart' as sicherung;
+import 'update_test.dart' as update;
+
+void main() {
+  group('Alle Tests', () {
+    group('Hilfsfunktionen', hilfe.main);
+    group('Bilder säubern', bilder.main);
+    group('Angriffe auf die Verschlüsselung', angriffe.main);
+    group('Automatisch löschen', loeschen.main);
+    group('Gruppen', gruppen.main);
+    group('Profilbilder', profil.main);
+    group('Sicherung', sicherung.main);
+    group('Updates', update.main);
+    group('Böser Server', server.main);
+  });
+}

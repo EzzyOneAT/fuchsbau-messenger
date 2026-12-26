@@ -1,0 +1,338 @@
+# Fuchsbau Messenger
+
+Eigener Messenger mit Flutter-App und Python-Server.
+
+**Stand: Schritt 7 (Testversion).** Nachrichten sind Ende-zu-Ende-verschlüsselt
+und löschen sich spätestens nach 24 Stunden. Die Verbindung zum Server läuft
+nur noch über TLS 1.3.
+
+## Starten
+
+1. `server\server_starten.bat` doppelklicken. Dort steht die erste Einladung
+   (Text und QR-Code).
+2. App in Android Studio starten und die Einladung scannen oder einfügen
+3. Optional: `server\test_freund_starten.bat` als zweiter Chat-Partner
+4. Tests: `flutter test` (Berichte in `build\angriffe_*.txt`, Bilder aller
+   Seiten in `build\bilder`)
+
+## TLS und Server-Code
+
+Der Server erzeugt beim ersten Start sein eigenes Zertifikat (`server\tls`).
+Aus dem Zertifikat wird der Server-Code berechnet, genau wie der FUX-Code aus
+deinem Schlüssel. Die App prüft ihn beim Anlegen des Kontos, merkt sich den
+Fingerabdruck und spricht danach nur noch mit genau diesem Server.
+
+Der Ordner `server\tls` ist geheim. Geht er verloren, bekommt der Server einen
+neuen Code, und jeder muss ihn neu eintragen.
+
+## Einladungen
+
+Ohne Einladung gibt es kein Konto, sonst könnte sich im Internet jeder anmelden,
+der den Server findet. Jede gilt einmal und 7 Tage. Zurzeit darf jeder mit Konto
+weitere erstellen: Einstellungen → Freund einladen (höchstens 10 offene pro
+Konto). Wer die allererste einlöst, ist der Chef.
+
+Soll nur noch der Chef einladen dürfen, am Server `sudo systemctl edit
+fuchsbau-chat` eingeben und zwischen die Kommentarzeilen oben schreiben:
+
+    [Service]
+    Environment=FUCHSBAU_EINLADEN=chef
+
+Speichern, dann `sudo systemctl restart fuchsbau-chat`. Das bleibt auch nach
+dem nächsten Hochladen so.
+
+Der Server merkt sich von einer Einladung nur den Fingerabdruck.
+
+## Gemieteter Server
+
+1. `neue_version.bat` starten, damit es etwas zum Verteilen gibt
+2. `hochladen.bat` starten. Es fragt beim ersten Mal nach dem SSH-Ziel und der
+   Adresse, lädt alles hoch und richtet den Messenger ein. Am Ende steht dort
+   deine Einladung als Chef.
+
+Nach jeder neuen Version einfach beide noch einmal starten. Konten bleiben.
+
+Der Messenger liegt am Server nur in `/opt/fuchsbau-chat`,
+`/var/lib/fuchsbau-chat` und in seinem Dienst `fuchsbau-chat`. Er hat einen
+eigenen Benutzer ohne Anmeldung, sieht vom Rest des Servers fast nichts und
+darf höchstens 400 MB Arbeitsspeicher und 60 % eines Prozessorkerns benutzen.
+Im Protokoll steht nicht, wer wann online war.
+
+- Zustand ansehen: `systemctl status fuchsbau-chat`
+- Chef-Handy verloren: `sudo bash einrichten.sh ADRESSE neu` macht jemand
+  anderen zum Chef
+- Restlos entfernen: `sudo bash /opt/fuchsbau-chat/entfernen.sh`
+
+Grenzen: Wer den Server übernimmt, sieht Namen, Codes und wer mit wem schreibt,
+aber keine Inhalte. Geht `/var/lib/fuchsbau-chat/tls` verloren, bekommt der
+Server einen neuen Code.
+
+## Benachrichtigungen
+
+Ohne Google-Dienste: Die App bleibt unter Android mit einem kleinen Dienst im
+Hintergrund verbunden. In der Meldung steht nie ein Name oder Text. Die
+Dauermeldung „Fuchsbau wacht“ kann man in den Einstellungen der App ausblenden.
+
+Grenzen: Spart Android stark Akku, kommen Meldungen verspätet (Ausnahme in den
+Einstellungen der App erlauben). Nach einem Neustart des Handys muss man die
+App einmal öffnen. Unter Windows muss das Programm laufen (gern minimiert).
+
+## Verschlüsselung
+
+Die Mathematik kommt von `libsignal`, der Original-Bibliothek von Signal.
+
+| Was | Verfahren |
+|---|---|
+| Sitzung beginnen | PQXDH (X25519 + Kyber-1024, schützt auch vor Quantencomputern) |
+| Jede Nachricht | Double Ratchet, eigener Schlüssel pro Nachricht, AES-256 + HMAC-SHA256 |
+| Tresor am Gerät | AES-256-GCM-SIV, Schlüssel im sicheren Speicher des Systems |
+| FUX-Code | aus dem öffentlichen Schlüssel berechnet (PBKDF2, 20000 Runden) |
+
+Regeln, die der Code einhält:
+
+1. Es wird nie etwas unverschlüsselt gesendet, auch nicht bei Fehlern.
+2. Ein Schlüssel wird nur angenommen, wenn er zum FUX-Code passt.
+3. Erst speichern, dann senden oder anzeigen (`Tresor.transaktion`).
+
+Was sie NICHT verbirgt: Der Server sieht Namen, Codes, Uhrzeiten, die
+Löschfrist und wer mit wem schreibt. Und sie hilft nicht, wenn das Handy selbst verseucht ist.
+Kein Fachmann hat dieses Projekt bisher geprüft.
+
+## Lizenz
+
+Der ganze Fuchsbau Messenger steht unter der AGPL-3.0 (siehe `LICENSE`), weil
+der Verschlüsselungs-Teil `libsignal` darunter steht. Wer die App weitergibt,
+muss den Empfängern auch den Quellcode zu genau dieser Version anbieten.
+
+## Automatisch löschen
+
+- Frist pro Chat: 24, 12, 8, 4, 1 Stunde oder nach dem Lesen. Sie wird
+  verschlüsselt mitgeschickt und gilt auf beiden Geräten ab dem Absenden.
+- Nach dem Lesen: weg, sobald man den Chat verlässt, spätestens nach 1 Minute.
+  Liest sie niemand, nach 24 Stunden.
+- Der Empfänger kürzt jede Frist auf höchstens 24 Stunden.
+- Der Server hebt Geheimtext nur auf, bis er abgeholt ist.
+
+Grenzen: Ein Foto vom Bildschirm kann niemand verhindern. Ist die App
+geschlossen, löscht sie Abgelaufenes erst beim nächsten Start (angezeigt wird
+es nie). Und Speicherchips können Reste gelöschter Dateien behalten. Die sind
+aber verschlüsselt.
+
+## Profilbilder
+
+- Einstellungen → oben auf den eigenen Namen tippen.
+- Das Bild wird auf 160 x 160 Bildpunkte verkleinert und wie eine Nachricht
+  verschlüsselt an jeden Kontakt geschickt. Am Server liegt es nie.
+- Es löscht sich nicht nach 24 Stunden, sondern bleibt bei den Kontakten, bis
+  man es ändert oder entfernt, oder bis der Kontakt entfernt wird.
+- Nur wen man selbst angefragt oder angenommen hat, bekommt es. In Gruppen
+  sehen es nur die eigenen Kontakte.
+
+Der Server sieht: dass etwas Kleines an alle Kontakte geht.
+
+## Namen ändern
+
+Einstellungen → eigener Name eintippen und auf den Haken tippen. Höchstens 5-mal
+am Tag. Bei den Kontakten steht
+24 Stunden lang im Chat „Alt heißt jetzt Neu“, damit sich niemand unbemerkt als
+jemand anderer ausgeben kann. Der FUX-Code bleibt gleich.
+
+## Blockieren
+
+- Im Chat oben rechts oder lange auf einen Kontakt drücken. Aufheben:
+  Einstellungen → Blockierte Kontakte.
+- Der andere erfährt nichts davon: Seine Nachrichten bleiben auf „beim Server“
+  stehen, und er sieht dich nur noch offline.
+- Der Server verwirft die Nachrichten. Die App tut es zusätzlich selbst, falls
+  er sich nicht daran hält.
+- In gemeinsamen Gruppen liest man sich weiterhin.
+
+## Konto sichern und umziehen
+
+Einstellungen → Konto sichern. Die Datei ist mit AES-256-GCM-SIV verschlüsselt.
+Das Passwort (24 zufällige Zeichen, rund 118 Bit) denkt sich die App aus, weil
+man die Datei sonst in Ruhe durchprobieren könnte.
+
+- Drin: Schlüssel, Name, Server, Gruppen, Profilbilder, Einstellungen.
+- Nicht drin: Chats und laufende Sitzungen. Mit einer alten Sitzung würden
+  Nachrichten-Schlüssel doppelt benutzt. Das neue Gerät beginnt darum neue.
+- Es gilt immer nur die neueste Sicherung. Der Server kennt davon nur einen
+  Fingerabdruck.
+- Beim Zurückholen wird das alte Gerät abgemeldet. Die Sicherheitsnummern
+  bleiben gleich.
+
+Grenzen: Wer Datei UND Passwort hat, hat das Konto. Nachrichten, die während des
+Umzugs unterwegs sind, gehen verloren. Gruppen, die man nach der Sicherung
+angelegt hat, werden aufgelöst.
+
+## Bilder
+
+- Originalqualität: Das Bild wird nie neu komprimiert. Entfernt werden nur
+  versteckte Daten (GPS-Ort, Uhrzeit, Handymodell, angehängte Videos).
+- JPG, PNG und WebP bis 50 MB.
+- „Foto aufnehmen“ (Android) öffnet ein eigenes Kamerafenster. Das Foto geht nur
+  durch den Arbeitsspeicher: Es landet nicht in der Galerie, und keine andere
+  App bekommt es zu sehen. Die Kamera ist nur an, solange das Fenster offen ist.
+- Jedes Bild hat einen eigenen Schlüssel (AES-256). Der steht nur in der Ende-
+  zu-Ende-verschlüsselten Nachricht. Am Server liegt nur Zufallsmüll.
+- Die verschlüsselte Datei reist in Stücken von 40 KB. Reißt die Verbindung ab,
+  geht es beim letzten Stück weiter.
+- Der Empfänger sieht ein Bild nur einmal, für 10 Sekunden. Schließt er es,
+  ist es sofort weg, samt Text und samt der Kopie beim Absender. In einer Gruppe
+  verschwindet sie beim Absender, wenn es alle angesehen haben.
+- Öffnet es niemand, gilt die Löschfrist des Chats. Am Server ist das Bild weg,
+  sobald es abgeholt wurde.
+
+Der Server sieht: dass ein Bild kommt und ungefähr, wie groß es ist.
+
+## Sprachnachrichten
+
+- Unkomprimiert: 48000 Messwerte pro Sekunde, 16 Bit. Höchstens 5 Minuten, das
+  sind knapp 29 MB (etwa 6 MB pro Minute).
+- Die Aufnahme liegt nur im Arbeitsspeicher, nie unverschlüsselt auf der
+  Festplatte. Danach geht sie denselben Weg wie ein Bild.
+- Das Mikrofon ist nur an, solange man die Aufnahme-Leiste sieht. Geht die App
+  am Handy in den Hintergrund, hört die Aufnahme auf.
+- „Nach dem Lesen“ heißt hier: nach dem Anhören.
+
+Der Server sieht ungefähr, wie lang eine Sprachnachricht ist.
+
+## Gruppen
+
+- Höchstens 20 Mitglieder. Wer sie anlegt, ist der Chef: Nur er kann einladen,
+  entfernen und die Gruppe umbenennen (ⓘ im Chat, dann der Stift). Der neue Name
+  steht 24 Stunden lang als Hinweis im Chat. Löst er sie auf, ist sie bei allen weg.
+- Einladen kann man nur Kontakte, und jeder muss erst zustimmen.
+- Jede Nachricht wird für jedes Mitglied einzeln verschlüsselt, mit derselben
+  Verschlüsselung wie im normalen Chat. Wer entfernt wird, bekommt darum sofort
+  nichts Neues mehr. Bilder und Aufnahmen werden trotzdem nur einmal
+  hochgeladen, nur ihr Schlüssel geht an jeden einzeln.
+- Die Mitgliederliste kommt verschlüsselt vom Chef. Der Server kann niemanden
+  heimlich dazusetzen und keinen falschen Schlüssel unterschieben.
+- „Nach dem Lesen“: Beim Absender verschwindet sie, wenn alle gelesen haben.
+- Mitglieder dürfen sich in der Gruppe schreiben, ohne Kontakte zu sein. Ein
+  „~“ vor dem Namen heißt: nicht in deinen Kontakten.
+
+Grenzen: Der Server sieht, welche Codes in einer Gruppe sind, aber nicht ihren
+Namen. Alle Mitglieder sehen gegenseitig ihre Codes. Dem Chef muss man
+vertrauen, denn er bestimmt die Liste. Wer entfernt wird, behält, was er schon
+hat, bis es sich löscht.
+
+## App-Sperre
+
+Einschalten in den Einstellungen. Die App fragt dann beim Start und immer, wenn
+man länger als 30 Sekunden weg war, nach Gesicht, Fingerabdruck oder der PIN des
+Geräts (Windows: „Windows Hello“). Das prüft das System, die App sieht nur Ja
+oder Nein. Gesperrt kommen Nachrichten weiter an, gelten aber nicht als gelesen.
+
+Grenzen: Wer die PIN des Geräts kennt, kommt auch in die App. Und die Sperre ist
+eine Tür vor der App, keine zusätzliche Verschlüsselung. Verschlüsselt ist der
+Tresor ohnehin immer.
+
+## Schutz vor Screenshots
+
+Unter Android sind Screenshots gesperrt, und in der App-Übersicht bleibt die
+App leer. Unter Windows ist sie auf Screenshots, Aufnahmen und beim Teilen des
+Bildschirms nur schwarz. Das übernimmt das Betriebssystem (Android: `FLAG_SECURE` in
+`MainActivity.kt`, Windows: `SetWindowDisplayAffinity` in `flutter_window.cpp`).
+
+Grenzen: Ein Foto mit einem zweiten Handy kann niemand verhindern. Und wer sich
+selbst eine veränderte App baut oder ein manipuliertes Handy benutzt, kann den
+Schutz abschalten. Er hilft also nur bei Leuten, die sich an die normale App
+halten.
+
+## YouTube und TikTok
+
+- Steht ein YouTube-Link in einer Nachricht, erscheint darunter „Video
+  ansehen“. Vor dem Antippen wird nichts geladen, auch kein Vorschaubild.
+- YouTube hängt an geteilte Links eine Kennung (`?si=…`), an der es das Konto
+  erkennen kann. Die App entfernt sie vor dem Senden, zusammen mit allem, was
+  man zum Ansehen nicht braucht (`link.dart`).
+- Übernommen wird nur die Nummer des Videos. Die Seite mit dem Player baut die
+  App selbst.
+- Das Video läuft in einem abgeschotteten Fenster: eigener Prozess, keine
+  Cookies, kein Verlauf, keine Downloads, und Links aus dem Player heraus sind
+  gesperrt.
+- Windows benutzt dafür WebView2 von Microsoft. Ab Windows 11 ist es dabei.
+
+TikTok funktioniert genauso (`tiktok.dart`, `link.dart`). Einen Unterschied gibt es: Der
+Teilen-Knopf dort erzeugt Kurzlinks (`vm.tiktok.com/…`), und die sind für jedes
+Teilen anders. TikTok kann also sehen, von wem sie stammen. Darum fragt die App
+VOR dem Senden bei TikTok nach, wohin der Link führt, und verschickt nur die
+saubere Adresse des Videos. Antwortet TikTok nicht, geht der Link so hinaus, wie
+er war, und die App sagt es dazu.
+
+Grenzen: Beim Abspielen sieht YouTube oder TikTok deine IP-Adresse, welches Video du
+ansiehst und dass es aus dieser App kommt. Dein Server erfährt nichts davon.
+Manche Videos sperrt YouTube für fremde Apps.
+
+## Neue Versionen und Updates
+
+Zuerst oben in `assets\neues.txt` eintragen, was sich geändert hat (die erste
+Zeile ist die neue Versionsnummer, zum Beispiel `# 0.10.7`). Das sehen alle vor
+und einmal nach dem Update. Dann `neue_version.bat` doppelklicken und warten.
+Danach liegen beide Fassungen unterschrieben in `server\updates`, und jede
+verbundene App bietet sie an.
+
+Beim ersten Mal entsteht neben dem Projekt der Ordner `fuchsbau_schluessel`.
+**Er ist geheim und unersetzlich: Kopiere ihn auf einen USB-Stick.** Ohne ihn
+kann es für die Apps deiner Freunde nie wieder ein Update geben.
+
+- Die Angaben zum Update sind unterschrieben, samt Prüfsumme der Dateien. Der
+  Schlüssel dafür liegt nie am Server. Ein gehackter Server kann ein Update
+  verschweigen, aber kein falsches verteilen und keine alte Version unterschieben.
+- Android prüft zusätzlich, ob der App-Schlüssel derselbe ist, und fragt nach.
+  Beim ersten Mal muss man „Aus dieser Quelle zulassen“ einschalten.
+- Google Play Protect kennt die App nicht und möchte sie hochladen und prüfen.
+  „Weitere Details“ → „Ohne Scan installieren“ geht auch.
+- Unter Windows kopiert sich die neue Version an die Stelle der alten. Andere
+  Dateien im selben Ordner bleiben unberührt.
+- Apps aus Android Studio suchen nicht nach Updates.
+
+Grenzen: Wer deinen PC übernimmt, hat auch die Schlüssel. Windows warnt beim
+ersten Start („Der Computer wurde geschützt“), weil das Programm keine bezahlte
+Unterschrift hat.
+
+## Pakete zwischen App und Server (JSON über WebSocket mit TLS)
+
+| Richtung | Paket |
+|---|---|
+| App → Server | `registrieren` (einladung, name, geheim, identitaet, reg_id) → `konto` (code) |
+| App → Server | `anmelden` (code, geheim) → `willkommen` (chef) |
+| App → Server | `einladen` → `einladung` (code) |
+| App → Server | `anfrage`, `annehmen`, `ablehnen`, `entfernen` (code) |
+| App → Server | `name` (name) → `name`; `blockieren` (code, an) |
+| App → Server | `sicherung` (geheim) → `sicherung_ok` |
+| App → Server | `umziehen` (code, sicherung, geheim) statt `anmelden` → `konto` (code, name) |
+| App → Server | `gruppe_setzen` (id, nr, mitglieder), nur vom Chef |
+| App → Server | `gruppe_beitreten`, `gruppe_verlassen` (id) |
+| App → Server | `schluessel` (neue öffentliche Schlüssel) |
+| App → Server | `buendel` (code) → `buendel` (Schlüssel zum Sitzungsbeginn) |
+| App → Server | `nachricht` (an, id, art, inhalt, frist) → `angenommen` / `abgelehnt` |
+| App → Server | `erhalten` (nr) → Absender bekommt `zugestellt` |
+| App → Server | `konto_loeschen` → `konto_geloescht` |
+| App → Server | `datei_neu` (id, an, stuecke, frist) → `datei_ok` (ab) / `datei_abgelehnt` |
+| App → Server | `datei_stueck` (id, nr, daten) → `datei_ok` (ab) |
+| App → Server | `datei_holen` (von, id, ab) → bis zu 8 `datei_stueck` / `datei_weg` |
+| App → Server | `datei_fertig` (von, id): Haben es alle, löscht der Server die Datei |
+| App → Server | `update_holen` (geraet, nummer, ab) → bis zu 4 `update_stueck` / `update_weg` |
+| Server → App | `update` (angaben, unterschrift): neueste Version |
+| Server → App | `liste` (kontakte, anfragen, gesendet, gruppen, blockiert), `vorrat`, `fehler` |
+| Server → App | `wartend` (ids): was von mir noch nicht abgeholt ist |
+| Server → App | `nachricht` (nr, von, art, inhalt) |
+
+## Fahrplan
+
+- [x] 1. Testnachrichten zwischen App und Server
+- [x] 2. Einladungscodes, QR-Scan, Kontaktanfragen
+- [x] 3. Ende-zu-Ende-Verschlüsselung und Sicherheitsnummer
+- [x] 4. Löschfristen (24, 12, 8, 4, 1 Stunde oder nach dem Lesen)
+- [x] 5a. Design, Benachrichtigungen, TLS
+- [x] 5b. Umzug auf den gemieteten Server
+- [x] 6a. Bilder
+- [x] 6b. Sprachnachrichten
+- [x] 6c. Gruppen
+- [x] 6d. Schutz vor Screenshots
+- [x] 6f. YouTube-Links in der App abspielen
+- [ ] 6e. Videos versenden (zurückgestellt, erst nach der Testphase neu überlegen)
+- [x] 7. Fester Schlüssel für die App und Update-Funktion

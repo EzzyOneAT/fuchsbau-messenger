@@ -1,0 +1,29 @@
+# 0.10.8
+Neu
+- Foto aufnehmen: Das Kamera-Zeichen im Chat macht ein Foto und verschickt es. Es landet nicht in deiner Galerie.
+- Bekommt eine Gruppe einen neuen Namen, steht das 24 Stunden lang im Chat. Ändern kann ihn der Chef: im Chat oben auf das i, dann auf den Stift.
+
+Behoben
+- Namen ändern: Klappt es nicht, sagt die App jetzt, warum. Bisher passierte dann einfach nichts.
+
+# 0.10.7
+Neu
+- Namen ändern: in den Einstellungen oben auf deinen Namen tippen. Im Chat steht dann 24 Stunden lang, wie du vorher geheißen hast.
+- Konto sichern: Mit einer verschlüsselten Datei holst du dein Konto auf ein neues Gerät.
+- Kontakte blockieren und wieder freigeben (im Chat oben rechts, oder lange auf einen Kontakt drücken).
+- TikTok-Videos laufen in der App. Die Teil-Kennung im Link kommt vor dem Verschicken weg.
+
+# 0.10.6
+Neu
+- Profilbilder: in den Einstellungen oben auf deinen Namen tippen. Nur deine Kontakte sehen es, der Server nicht.
+- Diese Liste: Nach jedem Update siehst du einmal, was sich geändert hat.
+- Nach einem Update meldet sich der Fuchsbau, damit du ihn gleich wieder öffnen kannst.
+
+Behoben
+- Verhindert dein Handy ein Update, sagt die App das jetzt und erklärt, was hilft.
+- QR-Codes liest die App jetzt ohne Google-Dienste.
+
+# 0.10.5
+Neu
+- App-Sperre mit Gesicht, Fingerabdruck oder PIN
+- In der letzten Minute zählen Nachrichten die Sekunden herunter.

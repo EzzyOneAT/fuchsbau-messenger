@@ -1,0 +1,235 @@
+#include "video.h"
+
+#include <WebView2EnvironmentOptions.h>
+#include <flutter/standard_method_codec.h>
+#include <shlwapi.h>
+#include <wrl/event.h>
+
+#include "resource.h"
+
+using Microsoft::WRL::Callback;
+using Microsoft::WRL::ComPtr;
+
+namespace {
+
+constexpr wchar_t kKlasse[] = L"FUCHSBAU_VIDEO";
+// YouTube verlangt, dass sich die App zu erkennen gibt. Die Adresse gibt es
+// nicht wirklich. Statt dort etwas zu laden, liefern wir unsere eigene Seite.
+constexpr wchar_t kAbsender[] = L"https://io.github.ezzyoneat.fuchsbau-messenger/";
+
+}  // namespace
+
+Video::Video(flutter::BinaryMessenger* bote, HWND haupt) : haupt_(haupt) {
+  WNDCLASSW klasse = {};
+  klasse.lpfnWndProc = Nachricht;
+  klasse.hInstance = ::GetModuleHandle(nullptr);
+  klasse.hIcon = ::LoadIcon(klasse.hInstance, MAKEINTRESOURCE(IDI_APP_ICON));
+  klasse.hCursor = ::LoadCursor(nullptr, IDC_ARROW);
+  klasse.hbrBackground = static_cast<HBRUSH>(::GetStockObject(BLACK_BRUSH));
+  klasse.lpszClassName = kKlasse;
+  ::RegisterClassW(&klasse);
+
+  using Wert = flutter::EncodableValue;
+  kanal_ = std::make_unique<flutter::MethodChannel<Wert>>(
+      bote, "fuchsbau/video", &flutter::StandardMethodCodec::GetInstance());
+  kanal_->SetMethodCallHandler([this](const auto& aufruf, auto antwort) {
+    const auto* text = std::get_if<std::string>(aufruf.arguments());
+    if (aufruf.method_name() != "abspielen" || !text) {
+      antwort->NotImplemented();
+      return;
+    }
+    Oeffnen(*text, std::move(antwort));
+  });
+}
+
+Video::~Video() { Schliessen(); }
+
+void Video::Oeffnen(const std::string& seite, Antwort antwort) {
+  Schliessen();
+  const double faktor = ::GetDpiForWindow(haupt_) / 96.0;
+  fenster_ = ::CreateWindowW(
+      kKlasse, L"Fuchsbau Video", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
+      CW_USEDEFAULT, static_cast<int>(976 * faktor),
+      static_cast<int>(579 * faktor), haupt_, nullptr,
+      ::GetModuleHandle(nullptr), nullptr);
+  ::SetWindowLongPtr(fenster_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+  ::SetWindowDisplayAffinity(fenster_, WDA_MONITOR);
+  ::ShowWindow(fenster_, SW_SHOW);
+
+  // Der Browser von Microsoft startet nebenbei. Bis er fertig ist, kann das
+  // Fenster schon wieder zu sein.
+  const HWND fenster = fenster_;
+  const auto fertig = [this, fenster, antwort](HRESULT ergebnis) {
+    if (FAILED(ergebnis)) {
+      if (fenster_ == fenster) Schliessen();
+      antwort->Error("webview2",
+                     "Das Video kann nicht abgespielt werden. Fehlt auf diesem "
+                     "PC vielleicht \"WebView2\" von Microsoft?");
+    } else {
+      antwort->Success();
+    }
+    return S_OK;
+  };
+
+  wchar_t temp[MAX_PATH + 1] = {};
+  ::GetTempPathW(MAX_PATH, temp);
+  auto einstellungen = Microsoft::WRL::Make<CoreWebView2EnvironmentOptions>();
+  einstellungen->put_AdditionalBrowserArguments(
+      L"--autoplay-policy=no-user-gesture-required");
+  const HRESULT start = ::CreateCoreWebView2EnvironmentWithOptions(
+      nullptr, (std::wstring(temp) + L"FuchsbauVideo").c_str(),
+      einstellungen.Get(),
+      Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
+          [this, fenster, fertig, seite](
+              HRESULT ergebnis, ICoreWebView2Environment* umgebung) {
+            if (FAILED(ergebnis) || fenster_ != fenster) return fertig(ergebnis);
+            umgebung_ = umgebung;
+            ComPtr<ICoreWebView2Environment10> neu;
+            ComPtr<ICoreWebView2ControllerOptions> privat;
+            if (FAILED(umgebung_.As(&neu)) ||
+                FAILED(neu->CreateCoreWebView2ControllerOptions(&privat)) ||
+                // Privat: Verlauf und Cookies werden nie gespeichert.
+                FAILED(privat->put_IsInPrivateModeEnabled(TRUE))) {
+              return fertig(E_NOINTERFACE);
+            }
+            const HRESULT weiter = neu->CreateCoreWebView2ControllerWithOptions(
+                fenster, privat.Get(),
+                Callback<
+                    ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
+                    [this, fenster, fertig, seite](
+                        HRESULT ergebnis, ICoreWebView2Controller* steuerung) {
+                      if (FAILED(ergebnis)) return fertig(ergebnis);
+                      if (fenster_ != fenster) {
+                        steuerung->Close();
+                        return fertig(S_OK);
+                      }
+                      steuerung_ = steuerung;
+                      return fertig(Einrichten(seite));
+                    })
+                    .Get());
+            return FAILED(weiter) ? fertig(weiter) : S_OK;
+          })
+          .Get());
+  if (FAILED(start)) fertig(start);
+}
+
+HRESULT Video::Einrichten(const std::string& seite) {
+  ComPtr<ICoreWebView2> web;
+  ComPtr<ICoreWebView2_4> web4;
+  ComPtr<ICoreWebView2Settings> regeln;
+  EventRegistrationToken t;
+  if (FAILED(steuerung_->get_CoreWebView2(&web)) ||
+      FAILED(web.As(&web4)) || FAILED(web->get_Settings(&regeln)) ||
+      FAILED(regeln->put_AreDevToolsEnabled(FALSE)) ||
+      FAILED(regeln->put_AreDefaultContextMenusEnabled(FALSE)) ||
+      FAILED(regeln->put_IsStatusBarEnabled(FALSE)) ||
+      FAILED(regeln->put_IsWebMessageEnabled(FALSE)) ||
+      FAILED(regeln->put_AreHostObjectsAllowed(FALSE)) ||
+      FAILED(web->AddWebResourceRequestedFilter(
+          kAbsender, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT)) ||
+      FAILED(web->add_WebResourceRequested(
+          Callback<ICoreWebView2WebResourceRequestedEventHandler>(
+              [this, seite](ICoreWebView2*,
+                            ICoreWebView2WebResourceRequestedEventArgs* a) {
+                ComPtr<IStream> inhalt;
+                inhalt.Attach(::SHCreateMemStream(
+                    reinterpret_cast<const BYTE*>(seite.data()),
+                    static_cast<UINT>(seite.size())));
+                ComPtr<ICoreWebView2WebResourceResponse> antwort;
+                umgebung_->CreateWebResourceResponse(
+                    inhalt.Get(), 200, L"OK",
+                    L"Content-Type: text/html; charset=utf-8", &antwort);
+                return a->put_Response(antwort.Get());
+              })
+              .Get(),
+          &t)) ||
+      // Links aus dem Player heraus fuehren nirgendwohin.
+      FAILED(web->add_NavigationStarting(
+          Callback<ICoreWebView2NavigationStartingEventHandler>(
+              [](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* a) {
+                LPWSTR ziel = nullptr;
+                const bool gut = SUCCEEDED(a->get_Uri(&ziel)) &&
+                                 ::wcscmp(ziel, kAbsender) == 0;
+                ::CoTaskMemFree(ziel);
+                return gut ? S_OK : a->put_Cancel(TRUE);
+              })
+              .Get(),
+          &t)) ||
+      FAILED(web->add_NewWindowRequested(
+          Callback<ICoreWebView2NewWindowRequestedEventHandler>(
+              [](ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs* a) {
+                return a->put_Handled(TRUE);
+              })
+              .Get(),
+          &t)) ||
+      FAILED(web->add_PermissionRequested(
+          Callback<ICoreWebView2PermissionRequestedEventHandler>(
+              [](ICoreWebView2*, ICoreWebView2PermissionRequestedEventArgs* a) {
+                return a->put_State(COREWEBVIEW2_PERMISSION_STATE_DENY);
+              })
+              .Get(),
+          &t)) ||
+      FAILED(web4->add_DownloadStarting(
+          Callback<ICoreWebView2DownloadStartingEventHandler>(
+              [](ICoreWebView2*, ICoreWebView2DownloadStartingEventArgs* a) {
+                return a->put_Cancel(TRUE);
+              })
+              .Get(),
+          &t)) ||
+      FAILED(web->add_ContainsFullScreenElementChanged(
+          Callback<ICoreWebView2ContainsFullScreenElementChangedEventHandler>(
+              [this](ICoreWebView2* w, IUnknown*) {
+                BOOL an = FALSE;
+                w->get_ContainsFullScreenElement(&an);
+                Vollbild(an);
+                return S_OK;
+              })
+              .Get(),
+          &t))) {
+    return E_FAIL;
+  }
+  ::SendMessage(fenster_, WM_SIZE, 0, 0);  // Groesse uebernehmen
+  return web->Navigate(kAbsender);
+}
+
+void Video::Vollbild(bool an) {
+  if (an) {
+    ::GetWindowPlacement(fenster_, &platz_);
+    MONITORINFO schirm = {sizeof(schirm)};
+    ::GetMonitorInfo(::MonitorFromWindow(fenster_, MONITOR_DEFAULTTONEAREST),
+                     &schirm);
+    const RECT& r = schirm.rcMonitor;
+    ::SetWindowLongPtr(fenster_, GWL_STYLE, WS_POPUP | WS_VISIBLE);
+    ::SetWindowPos(fenster_, HWND_TOP, r.left, r.top, r.right - r.left,
+                   r.bottom - r.top, SWP_FRAMECHANGED);
+  } else {
+    ::SetWindowLongPtr(fenster_, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
+    ::SetWindowPlacement(fenster_, &platz_);
+  }
+}
+
+void Video::Schliessen() {
+  if (steuerung_) steuerung_->Close();
+  steuerung_.Reset();
+  umgebung_.Reset();
+  if (fenster_) {
+    const HWND fenster = fenster_;
+    fenster_ = nullptr;
+    ::DestroyWindow(fenster);
+  }
+}
+
+LRESULT CALLBACK Video::Nachricht(HWND fenster, UINT was, WPARAM w, LPARAM l) {
+  auto* video =
+      reinterpret_cast<Video*>(::GetWindowLongPtr(fenster, GWLP_USERDATA));
+  if (video && was == WM_CLOSE) {
+    video->Schliessen();
+    return 0;
+  }
+  if (video && was == WM_SIZE && video->steuerung_) {
+    RECT flaeche;
+    ::GetClientRect(fenster, &flaeche);
+    video->steuerung_->put_Bounds(flaeche);
+  }
+  return ::DefWindowProc(fenster, was, w, l);
+}

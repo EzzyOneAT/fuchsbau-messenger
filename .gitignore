@@ -1,0 +1,84 @@
+# Miscellaneous
+*.class
+*.log
+*.pyc
+*.swp
+.DS_Store
+.atom/
+.build/
+.buildlog/
+.history
+.svn/
+.swiftpm/
+migrate_working_dir/
+
+# IntelliJ related
+*.iml
+*.ipr
+*.iws
+.idea/
+
+# The .vscode folder contains launch configuration and tasks you configure in
+# VS Code which you may wish to be included in version control, so this line
+# is commented out by default.
+#.vscode/
+
+# Flutter/Dart/Pub related
+**/doc/api/
+**/ios/Flutter/.last_build_id
+.dart_tool/
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+/build/
+/coverage/
+
+# Symbolication related
+app.*.symbols
+
+# Obfuscation related
+app.*.map.json
+
+# Android Studio will place build artifacts here
+/android/app/debug
+/android/app/profile
+/android/app/release
+
+# Widget Preview related
+.widget_preview/
+
+# --- Fuchsbau: Geheimes gehoert NICHT zu GitHub ---
+# WireGuard-Konfigurationen (enthalten private Schluessel)
+*.conf
+# Schluesseldateien
+*.key
+*.pem
+*.ppk
+id_rsa*
+id_ed25519*
+# Android-Signaturschluessel
+*.jks
+*.keystore
+key.properties
+# Umgebungsdateien mit Passwoertern
+.env
+.env.*
+# Server-Daten und Backups
+*.tar.gz
+*.zip
+# Python-Zwischendateien
+__pycache__/
+# Python-Umgebung des Testservers
+.venv/
+# Konten und Codes des Testservers
+messenger.db*
+# Schluessel des Testfuchses
+server/testfuchs/
+# Geheimer Schluessel des Servers
+server/tls/
+# Verschluesselte Bilder auf dem Server
+server/dateien/
+# Fertige Versionen und der Ordner mit den Schluesseln
+server/updates/
+fuchsbau_schluessel/
+*.p12

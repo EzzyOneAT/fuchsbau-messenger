@@ -1,0 +1,880 @@
+// Prüft Startseite und Chat: Was gilt als gelesen, klappt die Fristauswahl?
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:fuchsbau_messenger/bild_saeubern.dart';
+import 'package:fuchsbau_messenger/bild_seite.dart';
+import 'package:fuchsbau_messenger/blockierte_seite.dart';
+import 'package:fuchsbau_messenger/chat_seite.dart';
+import 'package:fuchsbau_messenger/code.dart';
+import 'package:fuchsbau_messenger/dateien.dart';
+import 'package:fuchsbau_messenger/frist.dart';
+import 'package:fuchsbau_messenger/krypto/krypto.dart';
+import 'package:fuchsbau_messenger/krypto/tresor.dart';
+import 'package:fuchsbau_messenger/kontakte_seite.dart';
+import 'package:fuchsbau_messenger/melder.dart';
+import 'package:fuchsbau_messenger/modelle.dart';
+import 'package:fuchsbau_messenger/nachricht.dart';
+import 'package:fuchsbau_messenger/neues.dart';
+import 'package:fuchsbau_messenger/profil_seite.dart';
+import 'package:fuchsbau_messenger/scanner.dart';
+import 'package:fuchsbau_messenger/sicherung.dart';
+import 'package:fuchsbau_messenger/sicherung_seite.dart';
+import 'package:fuchsbau_messenger/sperre.dart';
+import 'package:fuchsbau_messenger/start_seite.dart';
+import 'package:fuchsbau_messenger/ton.dart';
+import 'package:fuchsbau_messenger/update.dart';
+import 'package:fuchsbau_messenger/update_leiste.dart';
+import 'package:fuchsbau_messenger/updater.dart';
+import 'package:fuchsbau_messenger/verbindung.dart';
+import 'package:libsignal/libsignal.dart';
+import 'package:material_ui/material_ui.dart';
+
+const partner = 'FUX-7TQH-34K5-AJRB-6Y92';
+
+/// Tut so, als wäre er verbunden.
+class _MitServer extends Verbindung {
+  bool antwortet = false;
+  @override
+  Future<bool> sicherungGilt(Sicherung sicherung) async => antwortet;
+  @override
+  Future<bool> nameAendern(String name) async =>
+      antwortet || await super.nameAendern(name);
+}
+
+/// Hat einen Kontakt, dessen Schlüssel geprüft ist.
+class _MitKontakt extends Verbindung {
+  @override
+  Kontakt? kontakt(String code) =>
+      Kontakt(code: code, name: 'Anna', geprueft: true);
+}
+
+void main() {
+  group('Oberfläche', _tests);
+}
+
+void _tests() {
+  setUpAll(() async {
+    // Flutters Netz-Attrappe aus: Es soll sich verhalten wie „Server aus“.
+    HttpOverrides.global = null;
+    await LibSignal.init();
+  });
+
+  Konto testKonto(Krypto krypto) => Konto(
+        name: 'Test',
+        code: krypto.code,
+        geheim: 'x',
+        adresse: Uri.parse('wss://127.0.0.1:1'),
+        serverCode: 'SRV-7K2M-9QXD-4TRW-H6PA',
+        fingerabdruck: 'x',
+      );
+
+  /// Eine App ohne Server, in deren Tresor schon Nachrichten liegen.
+  Future<Verbindung> mitNachrichten(WidgetTester tester, int anzahl) async {
+    final krypto = (await tester.runAsync(() async {
+      final jetzt = DateTime.now().toUtc();
+      final tresor = Tresor.imSpeicher({
+        for (var i = 0; i < anzahl; i++)
+          'chat/$partner/nachricht-$i': Uint8List.fromList(
+            utf8.encode(jsonEncode(Nachricht(
+              id: 'nachricht-$i',
+              nr: i,
+              eigene: false,
+              text: 'Text $i',
+              zeit: jetzt,
+              ablauf: jetzt.add(Frist.laengste),
+              nachLesen: true,
+            ).zuJson())),
+          ),
+      });
+      return Krypto.neu(tresor);
+    }))!;
+    return Verbindung()..starten(testKonto(krypto), krypto);
+  }
+
+  /// Lässt Zeit vergehen: Die Oberfläche hat im Test eine künstliche Uhr,
+  /// der Tresor speichert in echter Zeit. Darum immer abwechselnd.
+  Future<void> warten(WidgetTester tester) async {
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+    }
+    await tester.pump();
+  }
+
+  Future<void> aufhoeren(WidgetTester tester, Verbindung v) async {
+    await tester.pumpWidget(const SizedBox());
+    v.beenden();
+    await tester.pump(const Duration(seconds: 10));
+  }
+
+  testWidgets('Ohne Namen kommt eine Fehlermeldung', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(home: StartSeite(
+        onAnlegen: (_, _, _, _) async {},
+        onZurueckholen: (_, _) async {},
+      )),
+    );
+    expect(find.text('Fuchsbau Messenger'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Konto anlegen'));
+    await tester.tap(find.text('Konto anlegen'));
+    await tester.pump();
+
+    expect(find.text('Bitte gib einen Namen ein.'), findsOneWidget);
+  });
+
+  testWidgets('Eingefügte Einladung füllt alle Felder', (tester) async {
+    (Uri, String, String, String)? angelegt;
+    await tester.pumpWidget(MaterialApp(
+      home: StartSeite(
+        onAnlegen: (a, s, e, n) async => angelegt = (a, s, e, n),
+        onZurueckholen: (_, _) async {},
+      ),
+    ));
+    final felder = find.byType(TextField);
+    await tester.enterText(felder.at(0), 'Fabian');
+    await tester.tap(find.text('Konto anlegen'), warnIfMissed: false);
+    await tester.pump();
+    expect(angelegt, isNull); // ohne Einladung geht nichts
+    await tester.enterText(
+      felder.at(1),
+      'fuchsbau://chat.example.org:8765/SRV-7K2M-9QXD-4TRW-H6PA/EIN-AAAA-BBBB-CCCC-DDDD',
+    );
+    await tester.pump();
+    await tester.ensureVisible(find.text('Konto anlegen'));
+    await tester.pump();
+    await tester.tap(find.text('Konto anlegen'));
+    await tester.pump();
+    expect(angelegt, (
+      Uri.parse('wss://chat.example.org:8765'),
+      'SRV-7K2M-9QXD-4TRW-H6PA',
+      'EIN-AAAA-BBBB-CCCC-DDDD',
+      'Fabian',
+    ));
+  });
+
+  testWidgets('Bild: erst nach dem Antippen zu sehen, danach weg', (tester) async {
+    final krypto = (await tester.runAsync(() async {
+      final jetzt = DateTime.now().toUtc();
+      final foto = bildSaeubern(
+        File('assets/bilder/hintergrund_handy.png').readAsBytesSync(),
+      );
+      final tresor = Tresor.imSpeicher();
+      final d = await Dateien(tresor.dateiOrdner)
+          .ablegen(partner, 'bild', foto.bytes);
+      final krypto = await Krypto.neu(tresor);
+      await tresor.transaktion(() async => tresor.schreiben(
+            'chat/$partner/bild',
+            utf8.encode(jsonEncode(Nachricht(
+              id: 'bild',
+              nr: 1,
+              eigene: false,
+              text: '',
+              zeit: jetzt,
+              ablauf: jetzt.add(Frist.laengste),
+              anhang: Bild(
+                schluessel: d.schluessel,
+                stuecke: d.stuecke,
+                groesse: foto.bytes.length,
+                da: true,
+                breite: foto.breite,
+                hoehe: foto.hoehe,
+              ),
+            ).zuJson())),
+          ));
+      return krypto;
+    }))!;
+    addTearDown(() => krypto.tresor.dateiOrdner.deleteSync(recursive: true));
+    final v = Verbindung()..starten(testKonto(krypto), krypto);
+    await tester.pumpWidget(
+      MaterialApp(home: ChatSeite(verbindung: v, partner: partner)),
+    );
+    await warten(tester);
+    final gemalt = find.byWidgetPredicate((w) => w is RawImage && w.image != null);
+    // Im Chat ist weder das Bild zu sehen, noch gilt es als gelesen.
+    expect(find.byType(BildAnzeige), findsNothing);
+    expect(v.ungelesen(partner), 1);
+
+    await tester.tap(find.text('Bild ansehen'));
+    for (var i = 0; i < 100 && gemalt.evaluate().isEmpty; i++) {
+      // Nie zu sehen, ohne dass die Zeit schon läuft.
+      await warten(tester);
+    }
+    expect(gemalt, findsOneWidget);
+    expect(v.chat(partner).single.gesehen, isTrue);
+    expect(find.textContaining('Löscht sich in'), findsOneWidget);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await warten(tester);
+    expect(v.chat(partner), isEmpty);
+    expect(find.text('Bild ansehen'), findsNothing);
+    expect(krypto.tresor.dateiOrdner.listSync(), isEmpty);
+    await aufhoeren(tester, v);
+  });
+
+  testWidgets('Profilbild: aussuchen, zuschneiden, entfernen', (tester) async {
+    final antworten = <Object?>[
+      null, // nichts ausgesucht
+      Uint8List.fromList(utf8.encode('kein Bild')),
+      File('assets/bilder/hintergrund_handy.png').readAsBytesSync(),
+    ];
+    const kanal = MethodChannel('fuchsbau/bilder');
+    final bote = tester.binding.defaultBinaryMessenger;
+    bote.setMockMethodCallHandler(kanal, (_) async => antworten.removeAt(0));
+    addTearDown(() => bote.setMockMethodCallHandler(kanal, null));
+    final krypto = (await tester.runAsync(() => Krypto.neu(Tresor.imSpeicher())))!;
+    final konto = testKonto(krypto);
+    final v = Verbindung()..starten(konto, krypto);
+    Future<void> oeffnen() => tester.pumpWidget(MaterialApp(
+          key: UniqueKey(),
+          home: ProfilSeite(konto: konto, verbindung: v),
+        ));
+
+    await oeffnen();
+    expect(find.text('Bild entfernen'), findsNothing);
+    await tester.tap(find.text('Bild auswählen'));
+    await warten(tester);
+    expect(find.text('Übernehmen'), findsNothing);
+    await tester.tap(find.text('Bild auswählen'));
+    await warten(tester);
+    expect(find.textContaining('Format geht noch nicht'), findsOneWidget);
+    await tester.tap(find.text('Bild auswählen'));
+    for (var i = 0; i < 30 && find.text('Übernehmen').evaluate().isEmpty; i++) {
+      await warten(tester);
+    }
+    // Das Hochformat lässt sich nach oben schieben, aber nicht aus dem Rahmen.
+    final foto = find.byWidgetPredicate((w) => w is Image && w.image is ResizeImage);
+    final rahmen = tester.getRect(find.byType(InteractiveViewer));
+    final vorher = tester.getRect(foto);
+    expect(vorher.width, closeTo(rahmen.width, 0.01));
+    await tester.drag(find.byType(InteractiveViewer), const Offset(0, 5000));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(foto).top, closeTo(rahmen.top, 0.01));
+    expect(vorher.top, lessThan(rahmen.top));
+
+    // Zeichnen und Speichern passieren in echter Zeit.
+    await tester.tap(find.text('Übernehmen'));
+    for (var i = 0; i < 30 && v.profilbild(konto.code) == null; i++) {
+      await warten(tester);
+    }
+    final bild = bildSaeubern(v.profilbild(konto.code)!);
+    expect((bild.breite, bild.hoehe), (160, 160));
+
+    await oeffnen();
+    await tester.tap(find.text('Bild entfernen'));
+    await warten(tester);
+    expect(v.profilbild(konto.code), isNull);
+    await aufhoeren(tester, v);
+  });
+
+  testWidgets('Name: Der Haken sagt immer, was passiert ist', (tester) async {
+    final krypto = (await tester.runAsync(() => Krypto.neu(Tresor.imSpeicher())))!;
+    final konto = testKonto(krypto);
+    final v = _MitServer()..starten(konto, krypto);
+    // Wie in echt: Die Hauptseite liegt darunter und zeigt die Meldungen.
+    await tester.pumpWidget(MaterialApp(
+      home: KontakteSeite(
+        konto: konto,
+        verbindung: v,
+        onKontoGeaendert: (_) async {},
+        onAbmelden: () async {},
+      ),
+    ));
+    await warten(tester);
+    if (find.text('Alles klar').evaluate().isNotEmpty) {
+      await tester.tap(find.text('Alles klar'));
+      await tester.pumpAndSettle();
+    }
+    unawaited(tester.state<NavigatorState>(find.byType(Navigator)).push(
+          MaterialPageRoute<void>(
+            builder: (_) => ProfilSeite(konto: konto, verbindung: v),
+          ),
+        ));
+    await tester.pumpAndSettle();
+
+    Future<void> tippen(String name, String meldung) async {
+      await tester.enterText(find.byType(TextField), name);
+      await tester.tap(find.byTooltip('Namen speichern'));
+      await warten(tester);
+      expect(find.textContaining(meldung), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5)); // Die Meldung geht wieder.
+      await tester.pumpAndSettle();
+    }
+
+    await tippen('  ', 'Bitte gib einen Namen ein.');
+    await tippen('Test', 'So heißt du schon.');
+    await tippen('Fuchs', 'keine Verbindung');
+    v.antwortet = true;
+    await tippen(' Fuchs ', 'Du heißt jetzt Fuchs.');
+    await aufhoeren(tester, v);
+  });
+
+  testWidgets('Foto aufnehmen: abbrechen, dann eines in die Vorschau', (tester) async {
+    final antworten = <Object?>[
+      null,
+      File('assets/bilder/hintergrund_handy.png').readAsBytesSync(),
+    ];
+    const kanal = MethodChannel('fuchsbau/bilder');
+    final bote = tester.binding.defaultBinaryMessenger;
+    bote.setMockMethodCallHandler(kanal, (ruf) async {
+      expect(ruf.method, 'aufnehmen');
+      return antworten.removeAt(0);
+    });
+    addTearDown(() => bote.setMockMethodCallHandler(kanal, null));
+    final krypto = (await tester.runAsync(() => Krypto.neu(Tresor.imSpeicher())))!;
+    final v = _MitKontakt()..starten(testKonto(krypto), krypto);
+    await tester.pumpWidget(
+      MaterialApp(home: ChatSeite(verbindung: v, partner: partner)),
+    );
+    await tester.tap(find.byTooltip('Foto aufnehmen'));
+    await warten(tester);
+    expect(find.byType(VorschauSeite), findsNothing);
+    await tester.tap(find.byTooltip('Foto aufnehmen'));
+    await warten(tester);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(VorschauSeite), findsOneWidget);
+    await aufhoeren(tester, v);
+  });
+
+  // Am PC gibt es das Kamerafenster nicht.
+  testWidgets('Foto aufnehmen fehlt am PC', (tester) async {
+    final v = await mitNachrichten(tester, 0);
+    await tester.pumpWidget(
+      MaterialApp(home: ChatSeite(verbindung: v, partner: partner)),
+    );
+    expect(find.byTooltip('Bild senden'), findsOneWidget);
+    expect(find.byTooltip('Foto aufnehmen'), findsNothing);
+    await aufhoeren(tester, v);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  testWidgets('Neuigkeiten: einmal nach dem Update, dann nicht mehr',
+      (tester) async {
+    final neueste = neuesLesen(File('assets/neues.txt').readAsStringSync()).first;
+    final krypto = (await tester.runAsync(() => Krypto.neu(Tresor.imSpeicher())))!;
+    final konto = testKonto(krypto);
+    final v = Verbindung()..starten(konto, krypto);
+    Future<void> oeffnen() async {
+      rootBundle.clear();
+      await tester.pumpWidget(MaterialApp(
+        key: UniqueKey(),
+        home: KontakteSeite(
+          konto: konto,
+          verbindung: v,
+          onKontoGeaendert: (_) async {},
+          onAbmelden: () async {},
+        ),
+      ));
+      await warten(tester);
+    }
+
+    await oeffnen();
+    expect(find.text('Version ${neueste.version}'), findsOneWidget);
+    // Ohne „Alles klar“ kommt es beim nächsten Start wieder.
+    await oeffnen();
+    expect(find.text('Was ist neu?'), findsOneWidget);
+    await tester.tap(find.text('Alles klar'));
+    await tester.pumpAndSettle();
+    await warten(tester);
+    expect(v.neuesGesehen, neueste.version);
+    await oeffnen();
+    expect(find.text('Was ist neu?'), findsNothing);
+    await aufhoeren(tester, v);
+  });
+
+  testWidgets('Sicherung: speichern, zurückholen, falsches Passwort', (tester) async {
+    final bote = tester.binding.defaultBinaryMessenger;
+    void kanal(String name, Future<Object?> Function(MethodCall) tun) {
+      bote.setMockMethodCallHandler(MethodChannel(name), tun);
+      addTearDown(() => bote.setMockMethodCallHandler(MethodChannel(name), null));
+    }
+
+    var entsperrt = 'nein';
+    kanal('fuchsbau/sperre', (_) async => entsperrt);
+    Uint8List? gespeichert;
+    kanal('fuchsbau/datei', (ruf) async {
+      if (ruf.method == 'oeffnen') return gespeichert;
+      final was = ruf.arguments as Map;
+      expect(was['name'], matches(r'^Fuchsbau-Sicherung-\d{4}-\d\d-\d\d\.fuchsbau$'));
+      gespeichert = was['inhalt'] as Uint8List;
+      return true;
+    });
+    final krypto = (await tester.runAsync(() => Krypto.neu(Tresor.imSpeicher())))!;
+    final v = _MitServer()..starten(testKonto(krypto), krypto);
+    v.verbunden = true;
+    await tester.pumpWidget(MaterialApp(home: SicherungSeite(verbindung: v)));
+    // Ohne Entsperren gibt es kein Passwort.
+    await tester.tap(find.text('Sicherung erstellen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Datei speichern'), findsNothing);
+    entsperrt = 'ja';
+    await tester.tap(find.text('Sicherung erstellen'));
+    await tester.pumpAndSettle();
+    final passwort = tester
+        .widget<SelectableText>(find.byType(SelectableText))
+        .data!
+        .replaceAll('\n', '-');
+    expect(Sicherung.passwortLesen(passwort), passwort);
+    // Der Server antwortet nicht: Das muss man merken.
+    await tester.ensureVisible(find.text('Datei speichern'));
+    await tester.tap(find.text('Datei speichern'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.textContaining('gilt noch nicht'), findsOneWidget);
+    v.antwortet = true;
+    await tester.pumpAndSettle(const Duration(seconds: 5));
+    await tester.ensureVisible(find.text('Datei speichern'));
+    await tester.tap(find.text('Datei speichern'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('gilt ab jetzt'), findsOneWidget);
+
+    Sicherung? geholt;
+    await tester.pumpWidget(MaterialApp(
+      key: UniqueKey(),
+      home: WiederherstellenSeite(
+        onHolen: (datei, eingabe) async =>
+            geholt = Sicherung.oeffnen(datei, eingabe),
+      ),
+    ));
+    await tester.tap(find.text('Datei auswählen'));
+    await tester.pumpAndSettle();
+    final knopf = find.widgetWithText(FilledButton, 'Konto zurückholen');
+    await tester.tap(knopf);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('24 Zeichen'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), Sicherung.neuesPasswort());
+    await tester.tap(knopf);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Passwort ist falsch'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), passwort.toLowerCase());
+    await tester.tap(knopf);
+    await tester.pump();
+    expect(geholt?.konto.code, krypto.code);
+    await aufhoeren(tester, v);
+  });
+
+  testWidgets('Blockieren im Chat und in der Liste wieder freigeben', (tester) async {
+    final v = await mitNachrichten(tester, 1);
+    v
+      ..verbunden = true
+      ..kontakte = const [
+        Kontakt(code: partner, name: 'Anna', online: true, geprueft: true),
+      ];
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (context) => TextButton(
+          onPressed: () => Navigator.push(
+            context,
+            MaterialPageRoute<void>(
+              builder: (_) => ChatSeite(verbindung: v, partner: partner),
+            ),
+          ),
+          child: const Text('Chat'),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('Chat'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Mehr'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Blockieren'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Blockieren'));
+    await warten(tester);
+    await tester.pumpAndSettle();
+    expect(find.byType(ChatSeite), findsNothing); // von selbst geschlossen
+    expect(v.kontakte, isEmpty);
+    expect(v.ungelesenGesamt, 0);
+
+    await tester.pumpWidget(MaterialApp(home: BlockierteSeite(verbindung: v)));
+    expect(find.text('Anna'), findsOneWidget);
+    expect(find.text(partner), findsOneWidget);
+    // Der Server bestätigt nie: Dann bleibt sie zur Sicherheit blockiert.
+    await tester.tap(find.byTooltip('Freigeben'));
+    await tester.pump();
+    expect(v.istBlockiert(partner), isTrue);
+    await aufhoeren(tester, v);
+  });
+
+  test('Scanner: fremde QR-Codes werden übergangen', () async {
+    const name = 'fuchsbau/scanner';
+    const kanal = MethodChannel(name);
+    final bote = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final zu = Completer<void>();
+    bote.setMockMethodCallHandler(kanal, (ruf) => zu.future);
+    addTearDown(() => bote.setMockMethodCallHandler(kanal, null));
+    Future<Object?> gelesen(String text) async {
+      final antwort = await bote.handlePlatformMessage(
+        name,
+        const StandardMethodCodec().encodeMethodCall(MethodCall('gelesen', text)),
+        null,
+      );
+      return const StandardMethodCodec().decodeEnvelope(antwort!);
+    }
+
+    final ergebnis = Scanner.scannen('Titel', codeLesen);
+    expect(await gelesen('https://example.org'), isFalse);
+    expect(await gelesen(partner), isTrue);
+    expect(await gelesen('FUX-AAAA-BBBB-CCCC-DDDD'), isTrue); // zu spät
+    zu.complete();
+    expect(await ergebnis, partner);
+    expect(await Scanner.scannen('Titel', codeLesen), isNull); // gleich zu
+  });
+
+  testWidgets('Update: Man erfährt, wenn das Handy es verhindert', (tester) async {
+    const kanal = MethodChannel('fuchsbau/update');
+    final bote = tester.binding.defaultBinaryMessenger;
+    var antwort = Completer<Object?>();
+    bote.setMockMethodCallHandler(
+      kanal,
+      (ruf) => ruf.method == 'erlaubt' ? Future.value(true) : antwort.future,
+    );
+    addTearDown(() => bote.setMockMethodCallHandler(kanal, null));
+    Object? fehler;
+    void installieren() {
+      fehler = null;
+      Updater.android(File('x')).then<void>((_) => fehler = 'keiner',
+          onError: (Object f) => fehler = f);
+    }
+
+    void stand(AppLifecycleState s) =>
+        tester.binding.handleAppLifecycleStateChanged(s);
+    stand(AppLifecycleState.resumed);
+
+    // 1. Android sagt gar nichts. So war es auf dem Samsung.
+    installieren();
+    await tester.pump(const Duration(minutes: 5)); // Nutzer überlegt noch
+    expect(fehler, isNull);
+    stand(AppLifecycleState.inactive);
+    stand(AppLifecycleState.resumed);
+    await tester.pump(const Duration(seconds: 19));
+    stand(AppLifecycleState.inactive); // Da kommt noch ein Fenster.
+    await tester.pump(const Duration(minutes: 1));
+    expect(fehler, isNull);
+    stand(AppLifecycleState.resumed);
+    await tester.pump(const Duration(seconds: 21));
+    expect((fehler! as PlatformException).code, 'blockiert');
+
+    // 2. Android meldet den Abbruch, danach kommt nichts mehr hinterher.
+    antwort = Completer();
+    installieren();
+    await tester.pump();
+    stand(AppLifecycleState.inactive);
+    stand(AppLifecycleState.resumed);
+    antwort.completeError(PlatformException(code: 'blockiert', message: 'INSTALL_X'));
+    await tester.pump(const Duration(minutes: 1));
+    expect((fehler! as PlatformException).message, 'INSTALL_X');
+
+    // 3. So sieht es der Nutzer.
+    final updater = Updater((_) => true, () {}, (_) {})
+      ..neu = const UpdateAngaben(12, '1.0.0', 'Neu', {})
+      ..problem = 'Automatische Sperre';
+    await tester.pumpWidget(
+      MaterialApp(home: Scaffold(body: UpdateLeiste(updater: updater))),
+    );
+    expect(find.text('Automatische Sperre'), findsOneWidget);
+    expect(find.text('Ansehen'), findsOneWidget); // noch einmal versuchen
+  });
+
+  testWidgets('Nur was wirklich zu sehen ist, gilt als gelesen', (tester) async {
+    final v = await mitNachrichten(tester, 40);
+    await tester.pumpWidget(
+      MaterialApp(home: ChatSeite(verbindung: v, partner: partner)),
+    );
+    await warten(tester);
+
+    final fenster = tester.getRect(find.byType(ListView));
+    var sichtbar = 0;
+    for (var i = 0; i < 40; i++) {
+      final text = find.text('Text $i');
+      if (text.evaluate().isEmpty) continue;
+      if (tester.getRect(text).overlaps(fenster)) sichtbar++;
+    }
+    expect(sichtbar, inInclusiveRange(3, 20));
+    // Eine Blase kann mit dem Rand hineinragen, ohne dass man den Text sieht.
+    expect(v.ungelesen(partner), inInclusiveRange(39 - sichtbar, 40 - sichtbar));
+    await aufhoeren(tester, v);
+  });
+
+  testWidgets('Liegt etwas darüber, gilt nichts als gelesen',
+      (tester) async {
+    final v = await mitNachrichten(tester, 3);
+    await tester.pumpWidget(MaterialApp(
+      onGenerateInitialRoutes: (_) => [
+        MaterialPageRoute<void>(
+          builder: (_) => ChatSeite(verbindung: v, partner: partner),
+        ),
+        // Durchsichtig wie ein Menü: Der Chat wird darunter weiter gezeichnet.
+        PageRouteBuilder<void>(
+          opaque: false,
+          pageBuilder: (_, _, _) => const Text('Etwas darüber'),
+        ),
+      ],
+      onGenerateRoute: (_) => null,
+    ));
+    await warten(tester);
+    expect(find.text('Text 0'), findsOneWidget);
+    expect(v.ungelesen(partner), 3);
+
+    tester.state<NavigatorState>(find.byType(Navigator)).pop();
+    await warten(tester);
+    expect(v.ungelesen(partner), 0);
+    expect(v.chat(partner), hasLength(3));
+
+    // Gelesen: Jetzt sieht man die letzte Minute ablaufen.
+    expect(find.textContaining(RegExp(r'noch 5\d Sek')), findsNWidgets(3));
+
+    // Chat verlassen: Gelesenes ist sofort weg.
+    await tester.pumpWidget(const SizedBox());
+    await warten(tester);
+    expect(v.chat(partner), isEmpty);
+    await aufhoeren(tester, v);
+  });
+
+  testWidgets('Frist wählen, auch auf kleinem Handy mit großer Schrift',
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 640);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+
+    final v = await mitNachrichten(tester, 2);
+    await tester.pumpWidget(
+      MaterialApp(home: ChatSeite(verbindung: v, partner: partner)),
+    );
+    expect(find.textContaining('nach 24 Stunden'), findsOneWidget);
+    await tester.tap(find.textContaining('nach 24 Stunden'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Nach 1 Stunde'));
+    await warten(tester);
+    expect(v.fristFuer(partner), Frist.stunde1);
+    expect(find.textContaining('löschen sich nach 1 Stunde'), findsOneWidget);
+    await aufhoeren(tester, v);
+  });
+
+  group('App-Sperre', () {
+    late DateTime jetzt;
+    late Sperre sperre;
+    late List<String> antworten; // was das Gerät der Reihe nach sagt
+    late int gefragt;
+
+    void kanal(Future<Object?> Function(MethodCall)? tun) =>
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(const MethodChannel('fuchsbau/sperre'), tun);
+
+    /// Zeigt einen Chat mit Sperre darüber, die gleich zuschnappt.
+    Future<Verbindung> gesperrterChat(WidgetTester tester, List<String> sagt) async {
+      jetzt = DateTime(2026, 12, 26);
+      antworten = [...sagt];
+      gefragt = 0;
+      kanal((_) async {
+        gefragt++;
+        return antworten.removeAt(0);
+      });
+      addTearDown(() => kanal(null));
+      final v = await mitNachrichten(tester, 2);
+      sperre = Sperre(uhr: () => jetzt)..aktiv = () => true;
+      tester.binding.addObserver(sperre);
+      addTearDown(() => tester.binding.removeObserver(sperre));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      // Dasselbe macht main.dart: Gesperrt gilt nichts als gelesen.
+      sperre.addListener(() => v.vordergrundSetzen(!sperre.gesperrt));
+      sperre.sperren();
+      await tester.pumpWidget(MaterialApp(
+        builder: (_, app) => SperreSchicht(sperre: sperre, child: app!),
+        onGenerateInitialRoutes: (_) => [
+          MaterialPageRoute<void>(builder: (_) => const Text('Hauptseite')),
+          MaterialPageRoute<void>(
+            builder: (_) => ChatSeite(verbindung: v, partner: partner),
+          ),
+        ],
+        onGenerateRoute: (_) => null,
+      ));
+      await warten(tester);
+      return v;
+    }
+
+    void wegFuer(WidgetTester tester, Duration dauer) {
+      for (final s in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]) {
+        tester.binding.handleAppLifecycleStateChanged(s);
+      }
+      jetzt = jetzt.add(dauer);
+      for (final s in [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+        tester.binding.handleAppLifecycleStateChanged(s);
+      }
+    }
+
+    testWidgets('Gesperrt ist nichts zu sehen und nichts gilt als gelesen',
+        (tester) async {
+      final v = await gesperrterChat(tester, ['nein', 'nein', 'unsinn', 'ja']);
+      expect(find.text('Der Fuchsbau ist gesperrt'), findsOneWidget);
+      expect(find.text('Text 0'), findsNothing);
+      expect(v.ungelesen(partner), 2);
+      expect(gefragt, 1); // einmal von selbst, dann erst wieder per Knopf
+
+      // Die Zurück-Taste kommt nicht dahinter.
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      // Auch nicht die Tastatur.
+      final feld = tester.widget<EditableText>(
+        find.byType(EditableText, skipOffstage: false),
+      );
+      feld.focusNode.requestFocus();
+      await tester.pump();
+      expect(feld.focusNode.hasFocus, isFalse);
+
+      for (var i = 0; i < 2; i++) {
+        await tester.tap(find.text('Entsperren'));
+        await tester.pumpAndSettle();
+        expect(sperre.gesperrt, isTrue); // abgebrochen, unbekannte Antwort
+      }
+      await tester.tap(find.text('Entsperren'));
+      await warten(tester);
+      expect(find.text('Text 0'), findsOneWidget); // noch im selben Chat
+      expect(v.ungelesen(partner), 0);
+      await aufhoeren(tester, v);
+    });
+
+    testWidgets('Geht nur nach 30 Sekunden wieder zu', (tester) async {
+      final v = await gesperrterChat(tester, ['ja', 'nein', 'ja', 'nein', 'ja', 'nein']);
+      expect(sperre.gesperrt, isFalse);
+      wegFuer(tester, const Duration(seconds: 29));
+      await warten(tester);
+      expect((sperre.gesperrt, gefragt), (false, 1));
+      wegFuer(tester, const Duration(seconds: 30));
+      await warten(tester);
+      expect((sperre.gesperrt, gefragt), (true, 2));
+      await sperre.entsperren();
+      // Uhr zurückgestellt
+      wegFuer(tester, const Duration(hours: -5));
+      await warten(tester);
+      expect((sperre.gesperrt, gefragt), (true, 4));
+      await sperre.entsperren();
+      // Weggewischt: sofort zu, aber gefragt wird erst, wenn man zurück ist.
+      wegFuer(tester, Duration.zero);
+      for (final s in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused, AppLifecycleState.detached]) {
+        tester.binding.handleAppLifecycleStateChanged(s);
+      }
+      expect((sperre.gesperrt, gefragt), (true, 5));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await warten(tester);
+      expect((sperre.gesperrt, gefragt), (true, 6));
+      await aufhoeren(tester, v);
+    });
+
+    testWidgets('Ein Fehler im Gerät öffnet nichts', (tester) async {
+      final v = await gesperrterChat(tester, ['nein']);
+      kanal((_) async => throw PlatformException(code: 'kaputt'));
+      await sperre.entsperren();
+      expect(sperre.gesperrt, isTrue);
+      kanal((_) async => throw MissingPluginException());
+      await sperre.entsperren();
+      expect(sperre.gesperrt, isTrue);
+      kanal((_) async => 'fehlt'); // Gerät ganz ohne Bildschirmsperre
+      await sperre.entsperren();
+      expect(sperre.gesperrt, isFalse);
+      await tester.pump();
+      await aufhoeren(tester, v);
+    });
+  });
+
+  test('Melder: nur Neues im Hintergrund, und er räumt hinter sich auf',
+      () async {
+    final rufe = <String>[];
+    const kanal = MethodChannel('fuchsbau/melder');
+    final bote = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    bote.setMockMethodCallHandler(kanal, (ruf) async {
+      rufe.add('${ruf.method} ${ruf.arguments ?? ''}'.trim());
+      return null;
+    });
+    addTearDown(() => bote.setMockMethodCallHandler(kanal, null));
+    final melder = Melder();
+    Future<void> stand(int n, {bool vorne = false, bool erlaubt = true}) =>
+        melder.pruefen(
+          nachrichten: n,
+          anfragen: 0,
+          vordergrund: vorne,
+          erlaubt: erlaubt,
+        );
+
+    await stand(1, vorne: true); // App ist offen: keine Meldung
+    await stand(1); // im Hintergrund, aber nichts Neues
+    expect(rufe, isEmpty);
+    await stand(2);
+    await stand(2); // nicht zweimal dasselbe
+    expect(rufe, ['melden 2 neue Nachrichten']);
+    await stand(0); // im Hintergrund gelöscht: Meldung muss weg
+    expect(rufe.last, 'weg');
+    await stand(1);
+    await stand(1, vorne: true);
+    expect(rufe.sublist(2), ['melden Neue Nachricht', 'weg']);
+    await stand(5, erlaubt: false); // abgeschaltet
+    expect(rufe, hasLength(4));
+  });
+
+  testWidgets('Aufnehmen, anhören, verwerfen: Mikrofon geht immer aus',
+      (tester) async {
+    final rufe = <String>[];
+    final aufnahme = Uint8List(2 * Ton.bytesProSekunde);
+    var stelle = 0;
+    const kanal = MethodChannel('fuchsbau/ton');
+    final bote = tester.binding.defaultBinaryMessenger;
+    bote.setMockMethodCallHandler(kanal, (ruf) async {
+      if (!['stand', 'stelle'].contains(ruf.method)) rufe.add(ruf.method);
+      return switch (ruf.method) {
+        'stand' => [aufnahme.length, 9000],
+        'stopp' => aufnahme,
+        'stelle' => (stelle += 48000) < aufnahme.length ? stelle : null,
+        _ => null,
+      };
+    });
+    addTearDown(() => bote.setMockMethodCallHandler(kanal, null));
+
+    final v = await mitNachrichten(tester, 1);
+    v.kontakte = const [
+      Kontakt(code: partner, name: 'Anna', online: true, geprueft: true),
+    ];
+    await tester.pumpWidget(
+      MaterialApp(home: ChatSeite(verbindung: v, partner: partner)),
+    );
+    // Mit Text wird aus dem Mikrofon „Senden“.
+    await tester.enterText(find.byType(TextField), 'x');
+    await tester.pump();
+    expect(find.byTooltip('Senden'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '');
+    await tester.pump();
+
+    await tester.tap(find.byTooltip('Sprachnachricht aufnehmen'));
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('0:02'), findsOneWidget);
+    await tester.tap(find.byTooltip('Aufnahme anhalten'));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(rufe, ['aufnehmen', 'stopp']);
+
+    await tester.tap(find.byTooltip('Abspielen'));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(rufe.last, 'abspielen');
+    expect(find.byTooltip('Pause'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2)); // bis zum Ende
+    await tester.pump();
+    expect(find.byTooltip('Abspielen'), findsOneWidget);
+    await tester.tap(find.byTooltip('Aufnahme löschen'));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byType(TextField), findsOneWidget);
+
+    // Chat verlassen, während aufgenommen wird.
+    rufe.clear();
+    await tester.tap(find.byTooltip('Sprachnachricht aufnehmen'));
+    await tester.pump(const Duration(milliseconds: 200));
+    await aufhoeren(tester, v);
+    expect(rufe, ['aufnehmen', 'verwerfen']);
+  });
+}

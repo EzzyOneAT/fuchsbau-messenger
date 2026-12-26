@@ -1,0 +1,241 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+/// Wie weit eine eigene Nachricht gekommen ist.
+enum Stand {
+  wartet, // noch nicht beim Server
+  angenommen, // liegt verschlüsselt beim Server
+  zugestellt, // auf dem Gerät des anderen
+  abgelehnt,
+}
+
+/// Etwas, das mit einer Nachricht mitkommt: ein Bild oder eine Aufnahme. Der
+/// Inhalt liegt verschlüsselt in einer eigenen Datei (siehe dateien.dart).
+sealed class Anhang {
+  final Uint8List schluessel;
+  final int stuecke; // so viele Stücke hat die verschlüsselte Datei
+  final int groesse; // in Bytes, unverschlüsselt
+  final bool da; // vollständig auf diesem Gerät?
+
+  const Anhang({
+    required this.schluessel,
+    required this.stuecke,
+    required this.groesse,
+    required this.da,
+  });
+
+  Anhang alsDa();
+
+  Map<String, dynamic> zuJson() => {
+        'schluessel': base64Encode(schluessel),
+        'stuecke': stuecke,
+        'groesse': groesse,
+        'da': da,
+      };
+
+  /// In einer Nachricht steht der Anhang unter „bild“ oder „ton“.
+  static Anhang? ausNachricht(Map<String, dynamic> d) => switch (d) {
+        {'bild': final Map<String, dynamic> bild} => Bild.ausJson(bild),
+        {'ton': final Map<String, dynamic> ton} => Aufnahme.ausJson(ton),
+        _ => null,
+      };
+
+  Map<String, dynamic> inNachricht({bool? da}) => {
+        this is Bild ? 'bild' : 'ton': {...zuJson(), 'da': da ?? this.da},
+      };
+}
+
+class Bild extends Anhang {
+  final int breite;
+  final int hoehe;
+
+  const Bild({
+    required super.schluessel,
+    required super.stuecke,
+    required super.groesse,
+    required super.da,
+    required this.breite,
+    required this.hoehe,
+  });
+
+  @override
+  Bild alsDa() => Bild(
+        schluessel: schluessel,
+        stuecke: stuecke,
+        groesse: groesse,
+        da: true,
+        breite: breite,
+        hoehe: hoehe,
+      );
+
+  @override
+  Map<String, dynamic> zuJson() =>
+      {...super.zuJson(), 'breite': breite, 'hoehe': hoehe};
+
+  static Bild ausJson(Map<String, dynamic> d) => Bild(
+        schluessel: base64Decode(d['schluessel'] as String),
+        stuecke: d['stuecke'] as int,
+        groesse: d['groesse'] as int,
+        da: d['da'] == true,
+        breite: d['breite'] as int,
+        hoehe: d['hoehe'] as int,
+      );
+}
+
+/// Eine Sprachnachricht.
+class Aufnahme extends Anhang {
+  final Uint8List wellenform; // Lautstärke in Balken, siehe ton.dart
+
+  const Aufnahme({
+    required super.schluessel,
+    required super.stuecke,
+    required super.groesse,
+    required super.da,
+    required this.wellenform,
+  });
+
+  @override
+  Aufnahme alsDa() => Aufnahme(
+        schluessel: schluessel,
+        stuecke: stuecke,
+        groesse: groesse,
+        da: true,
+        wellenform: wellenform,
+      );
+
+  @override
+  Map<String, dynamic> zuJson() =>
+      {...super.zuJson(), 'wellenform': base64Encode(wellenform)};
+
+  static Aufnahme ausJson(Map<String, dynamic> d) => Aufnahme(
+        schluessel: base64Decode(d['schluessel'] as String),
+        stuecke: d['stuecke'] as int,
+        groesse: d['groesse'] as int,
+        da: d['da'] == true,
+        wellenform: base64Decode(d['wellenform'] as String),
+      );
+}
+
+/// Eine Zeile im Chat: entweder eine Nachricht oder ein Hinweis
+/// wie „Eine Nachricht war ungültig“.
+class Nachricht {
+  final String id;
+  final int nr; // Reihenfolge im Chat
+  final bool eigene;
+  final String text;
+  final DateTime zeit;
+  final DateTime ablauf; // danach wird sie gelöscht
+  /// Verschwindet nach dem Lesen. Bilder verschwinden immer nach dem Ansehen.
+  final bool nachLesen;
+  final bool gesehen; // nur bei fremden Nachrichten wichtig
+  final Stand stand; // nur bei eigenen Nachrichten wichtig
+  final bool istHinweis;
+  final Anhang? anhang;
+
+  // Nur in Gruppen:
+  final String? von; // Code dessen, der sie geschrieben hat
+  /// Bei eigenen: wie weit sie bei jedem Einzelnen ist. Wer eine Nachricht mit
+  /// „nach dem Lesen“ gelesen hat, steht nicht mehr drin.
+  final Map<String, Stand>? empfaenger;
+
+  const Nachricht({
+    required this.id,
+    required this.nr,
+    required this.eigene,
+    required this.text,
+    required this.zeit,
+    required this.ablauf,
+    bool nachLesen = false,
+    this.gesehen = false,
+    this.stand = Stand.wartet,
+    this.istHinweis = false,
+    this.anhang,
+    this.von,
+    this.empfaenger,
+  }) : nachLesen = nachLesen || anhang is Bild;
+
+  Nachricht mit({
+    DateTime? ablauf,
+    bool? gesehen,
+    Stand? stand,
+    Anhang? anhang,
+    Map<String, Stand>? empfaenger,
+  }) =>
+      Nachricht(
+        id: id,
+        nr: nr,
+        eigene: eigene,
+        text: text,
+        zeit: zeit,
+        ablauf: ablauf ?? this.ablauf,
+        nachLesen: nachLesen,
+        gesehen: gesehen ?? this.gesehen,
+        stand: stand ?? this.stand,
+        istHinweis: istHinweis,
+        anhang: anhang ?? this.anhang,
+        von: von,
+        empfaenger: empfaenger ?? this.empfaenger,
+      );
+
+  /// Der neue Stand bei einem Empfänger. In einer Gruppe zeigen wir den Stand
+  /// dessen, bei dem sie am wenigsten weit ist. Abgelehnt heißt dort meistens
+  /// „inzwischen ausgetreten“ und zählt nur, wenn es bei allen so ist.
+  /// null = nichts Neues.
+  Nachricht? mitStandBei(String? code, Stand neu) {
+    if (!eigene) return null;
+    if (code == null && empfaenger == null) {
+      return stand == Stand.zugestellt ? null : mit(stand: neu);
+    }
+    final bisher = empfaenger?[code];
+    if (bisher == null || bisher == Stand.zugestellt) return null;
+    final alle = {...empfaenger!, code!: neu};
+    final offen = alle.values.where((s) => s != Stand.abgelehnt).toList()
+      ..sort((a, b) => a.index.compareTo(b.index));
+    return mit(empfaenger: alle, stand: offen.firstOrNull ?? Stand.abgelehnt);
+  }
+
+  Map<String, dynamic> zuJson() => {
+        'id': id,
+        'nr': nr,
+        'eigene': eigene,
+        'text': text,
+        'zeit': zeit.millisecondsSinceEpoch,
+        'ablauf': ablauf.millisecondsSinceEpoch,
+        'nachLesen': nachLesen,
+        'gesehen': gesehen,
+        'stand': stand.name,
+        if (istHinweis) 'hinweis': true,
+        ...?anhang?.inNachricht(),
+        'von': ?von,
+        'empfaenger': ?empfaenger?.map((code, s) => MapEntry(code, s.name)),
+      };
+
+  static Nachricht ausJson(Map<String, dynamic> d) => Nachricht(
+        id: d['id'] as String,
+        nr: d['nr'] as int,
+        eigene: d['eigene'] as bool,
+        text: d['text'] as String,
+        zeit: _zeit(d['zeit']),
+        ablauf: _zeit(d['ablauf']),
+        nachLesen: d['nachLesen'] as bool,
+        gesehen: d['gesehen'] as bool,
+        stand: Stand.values.byName(d['stand'] as String),
+        istHinweis: d['hinweis'] == true,
+        anhang: Anhang.ausNachricht(d),
+        von: d['von'] as String?,
+        empfaenger: (d['empfaenger'] as Map<String, dynamic>?)?.map(
+          (code, s) => MapEntry(code, Stand.values.byName(s as String)),
+        ),
+      );
+
+  static DateTime _zeit(dynamic ms) =>
+      DateTime.fromMillisecondsSinceEpoch(ms as int, isUtc: true);
+
+  /// Uhrzeit am Gerät als Text, z. B. „09:05“
+  String get uhrzeit {
+    final hier = zeit.toLocal();
+    final stunde = hier.hour.toString().padLeft(2, '0');
+    final minute = hier.minute.toString().padLeft(2, '0');
+    return '$stunde:$minute';
+  }
+}

@@ -1,0 +1,3 @@
+websockets>=15,<18
+cryptography>=46,<51
+segno>=1.6,<2

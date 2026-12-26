@@ -1,0 +1,1095 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+
+import 'bild_saeubern.dart';
+import 'blockliste.dart';
+import 'code.dart';
+import 'dateien.dart';
+import 'frist.dart';
+import 'gruppe.dart';
+import 'gruppenpflege.dart';
+import 'krypto/krypto.dart';
+import 'krypto/tresor.dart';
+import 'leitung.dart';
+import 'link.dart';
+import 'modelle.dart';
+import 'nachricht.dart';
+import 'postfach.dart';
+import 'profilbilder.dart';
+import 'sicherung.dart';
+import 'uebertragung.dart';
+import 'updater.dart';
+
+/// Hält die Verbindung zum Server und merkt sich Kontakte und Chats.
+///
+/// „ChangeNotifier“ heißt: Mit notifyListeners() sagt diese Klasse der
+/// Oberfläche „Es hat sich etwas geändert, zeichne dich neu“.
+class Verbindung extends ChangeNotifier {
+  /// [uhr] benutzen nur die Tests, um die Zeit vorzuspulen.
+  Verbindung({this._uhr});
+  final DateTime Function()? _uhr;
+
+  /// Diese Nummer schickt der Server, wenn dasselbe Konto
+  /// woanders angemeldet wurde.
+  static const _woandersAngemeldet = 4000;
+
+  static const _benachrichtigungAus = 'einstellung/benachrichtigung_aus';
+  static const _sperreAn = 'einstellung/sperre_an';
+  static const _neuesGesehen = 'einstellung/neues_gesehen';
+
+  Konto? _konto;
+  Krypto? _krypto;
+  Postfach? _postfach;
+  Uebertragung? _uebertragung;
+  Gruppenpflege? _pflege;
+  Blockliste? _blockliste;
+  WebSocket? _socket;
+
+  // Zählt hoch, sobald neu gestartet oder gestoppt wird. Eine alte Schleife
+  // erkennt daran, dass sie nicht mehr gebraucht wird.
+  int _lauf = 0;
+  Completer<void> _wecker = Completer<void>();
+
+  bool verbunden = false;
+
+  /// true, wenn dieses Konto neue Freunde auf den Server einladen darf.
+  bool darfEinladen = false;
+
+  /// true, wenn der Server das Konto nicht (mehr) kennt.
+  bool kontoUnbekannt = false;
+
+  /// true, wenn sich gerade ein FREMDER Server als unserer ausgibt.
+  bool fremderServer = false;
+
+  /// true bei alten Konten: Der Server-Code muss erst eingetragen werden.
+  bool get serverCodeFehlt => _konto?.fingerabdruck.isEmpty ?? false;
+
+  /// true, wenn die App nicht mehr von selbst neu verbindet.
+  bool angehalten = false;
+
+  /// Speichert das Konto, wenn der Server einen neuen Namen meldet.
+  Future<void> Function(Konto konto)? kontoSpeichern;
+
+  List<Kontakt> kontakte = []; // ohne blockierte
+  Set<String> _alleKontakte = {}; // Codes, auch von blockierten
+  List<Kontakt> anfragen = []; // von anderen an mich
+  List<String> gesendet = []; // Codes, die ich angefragt habe
+
+  String? _offenerChat;
+
+  // false, solange die App im Hintergrund ist. Dann gilt nichts als gelesen.
+  bool _imVordergrund = true;
+
+  // Eben angezeigt, aber noch nicht als gesehen gespeichert: Code -> Nummern
+  final Map<String, Set<String>> _gesehen = {};
+  Timer? _gesehenTimer;
+
+  // Räumt jede Sekunde Abgelaufenes weg.
+  Timer? _putzTimer;
+  bool _putzt = false;
+  int _sekunden = 0;
+
+  // Warten auf eine Antwort vom Server: Art des Pakets -> Antwort
+  final _antworten = <String, Completer<Map<String, dynamic>?>>{};
+
+  // Warten auf Schlüsselbündel vom Server: Code -> Antwort
+  final Map<String, Completer<Map<String, dynamic>>> _buendel = {};
+
+  // Sorgt dafür, dass Nachrichten der Reihe nach verschlüsselt werden.
+  Future<void> _sendeKette = Future<void>.value();
+
+  late final updater = Updater(_senden, notifyListeners, _meldungen.add);
+
+  /// So lange warten wir auf eine Antwort vom Server.
+  @visibleForTesting
+  var geduld = const Duration(seconds: 8);
+
+  // Kurze Meldungen vom Server, z. B. „Diesen Code gibt es nicht.“
+  final _meldungen = StreamController<String>.broadcast();
+  Stream<String> get meldungen => _meldungen.stream;
+
+  // ---------------------------------------------------------------
+  // Konto anlegen
+  // ---------------------------------------------------------------
+
+  /// Legt am Server ein neues Konto an und gibt es zurück.
+  static Future<Konto> registrieren(
+    Uri adresse,
+    String serverCode,
+    String einladung,
+    String name,
+    Krypto krypto,
+  ) =>
+      _kontoHolen(adresse, serverCode, krypto.code, name, {
+        'typ': 'registrieren',
+        'einladung': einladung,
+        'name': name,
+        'identitaet': base64Encode(krypto.identitaet),
+        'reg_id': krypto.regId,
+      });
+
+  /// Zieht mit einer Sicherung auf dieses Gerät um. Das alte ist danach
+  /// abgemeldet.
+  static Future<Konto> umziehen(Sicherung s) => _kontoHolen(
+        s.konto.adresse,
+        s.konto.serverCode,
+        s.konto.code,
+        s.konto.name,
+        {'typ': 'umziehen', 'code': s.konto.code, 'sicherung': s.umzug},
+      );
+
+  static Future<Konto> _kontoHolen(
+    Uri adresse,
+    String serverCode,
+    String code,
+    String name,
+    Map<String, dynamic> bitte,
+  ) async {
+    // Zuerst: Ist das wirklich unser Server?
+    final fingerabdruck = await Leitung.pruefen(adresse, serverCode);
+    final geheim = base64UrlEncode(Tresor.zufall(32));
+
+    final socket = await Leitung.oeffnen(adresse, fingerabdruck);
+    try {
+      socket.add(jsonEncode({...bitte, 'geheim': geheim}));
+      final roh = await socket.first.timeout(const Duration(seconds: 8));
+      final paket = jsonDecode(roh as String) as Map<String, dynamic>;
+      if (paket['typ'] != 'konto') {
+        throw VerbindungsFehler(paket['text'] as String);
+      }
+      if (paket['code'] != code) {
+        throw const VerbindungsFehler('Der Server rechnet den Code falsch.');
+      }
+      return Konto(
+        // Nach einem Umzug weiß der Server den neuesten.
+        name: paket['name'] as String? ?? name,
+        code: code,
+        geheim: geheim,
+        adresse: adresse,
+        serverCode: serverCode,
+        fingerabdruck: fingerabdruck,
+      );
+    } on VerbindungsFehler {
+      rethrow;
+    } catch (_) {
+      throw const VerbindungsFehler('Der Server antwortet nicht richtig.');
+    } finally {
+      unawaited(socket.close());
+    }
+  }
+
+  // ---------------------------------------------------------------
+  // Verbinden und verbunden bleiben
+  // ---------------------------------------------------------------
+
+  void starten(Konto konto, Krypto krypto) {
+    stoppen();
+    _konto = konto;
+    if (_krypto != krypto) {
+      _krypto = krypto;
+      final postfach = _postfach = Postfach(krypto, uhr: _uhr);
+      _blockliste = Blockliste(krypto.tresor);
+      _uebertragung = Uebertragung(postfach, _senden);
+      _pflege = Gruppenpflege(
+        postfach,
+        senden: _senden,
+        schicken: (an, gruppe, inhalt) => unawaited(_still(an,
+            (postfach) => postfach.stillSchicken(gruppe, an, inhalt))),
+        melden: _meldungen.add,
+      );
+    }
+    _putzTimer ??= Timer.periodic(const Duration(seconds: 1), (_) => _putzen());
+    kontoUnbekannt = false;
+    fremderServer = false;
+    // Ohne Server-Code wird gar nicht erst verbunden.
+    angehalten = serverCodeFehlt;
+    unawaited(_schleife(_lauf));
+  }
+
+  void stoppen() {
+    _lauf++;
+    final socket = _socket;
+    _socket = null;
+    _getrennt();
+    _aufwecken();
+    unawaited(socket?.close());
+    notifyListeners();
+  }
+
+  void _getrennt() {
+    verbunden = false;
+    _uebertragung?.zuruecksetzen();
+    _pflege?.zuruecksetzen();
+    _blockliste?.zuruecksetzen();
+    updater.zuruecksetzen();
+    for (final wartet in _antworten.values) {
+      wartet.complete(null);
+    }
+    _antworten.clear();
+    _buendelAbbrechen();
+  }
+
+  /// Für immer aufhören (App zu oder Konto gelöscht).
+  void beenden() {
+    _putzTimer?.cancel();
+    _putzTimer = null;
+    _gesehenTimer?.cancel();
+    _gesehenTimer = null;
+    stoppen();
+  }
+
+  /// Nach „Konto löschen“: alles vergessen.
+  void allesVergessen() {
+    _konto = null;
+    _krypto = null;
+    _postfach = null;
+    _uebertragung = null;
+    _pflege = null;
+    _blockliste = null;
+    kontakte = [];
+    _alleKontakte = {};
+    anfragen = [];
+    gesendet = [];
+    darfEinladen = false;
+    _gesehen.clear();
+    beenden();
+  }
+
+  /// Sofort neu versuchen, statt auf die nächste Runde zu warten.
+  void neuVersuchen() {
+    final konto = _konto;
+    final krypto = _krypto;
+    if (konto == null || krypto == null || verbunden || serverCodeFehlt) return;
+    if (angehalten) {
+      starten(konto, krypto);
+    } else {
+      _aufwecken();
+    }
+  }
+
+  void _aufwecken() {
+    if (!_wecker.isCompleted) _wecker.complete();
+  }
+
+  /// Verbindet immer wieder neu, bis stoppen() aufgerufen wird.
+  Future<void> _schleife(int lauf) async {
+    while (lauf == _lauf && !angehalten) {
+      await _eineVerbindung(lauf);
+      if (lauf != _lauf || angehalten) return;
+      // 4 Sekunden warten oder bis uns jemand aufweckt.
+      _wecker = Completer<void>();
+      await Future.any([
+        Future<void>.delayed(const Duration(seconds: 4)),
+        _wecker.future,
+      ]);
+    }
+  }
+
+  /// Verbindet einmal und wartet, bis die Verbindung endet.
+  Future<void> _eineVerbindung(int lauf) async {
+    final konto = _konto;
+    if (konto == null) return;
+
+    final WebSocket socket;
+    try {
+      socket = await Leitung.oeffnen(konto.adresse, konto.fingerabdruck);
+    } on VerbindungsFehler catch (fehler) {
+      if (lauf != _lauf) return;
+      fremderServer = fehler is FremderServer;
+      notifyListeners();
+      return; // Die Schleife versucht es gleich noch einmal.
+    }
+    if (lauf != _lauf) {
+      unawaited(socket.close());
+      return;
+    }
+
+    fremderServer = false;
+    _socket = socket;
+    _senden({'typ': 'anmelden', 'code': konto.code, 'geheim': konto.geheim});
+    try {
+      // Läuft so lange, bis die Verbindung geschlossen wird.
+      await for (final roh in socket) {
+        if (lauf != _lauf) return;
+        // Der Reihe nach: Erst ist diese Nachricht fertig, dann die nächste.
+        await _empfangen(roh);
+      }
+    } on Exception catch (fehler) {
+      debugPrint('Verbindung abgebrochen: $fehler');
+    }
+    if (lauf != _lauf) return;
+
+    if (socket.closeCode == _woandersAngemeldet) angehalten = true;
+    _socket = null;
+    _getrennt();
+    kontakte = [
+      for (final k in kontakte)
+        Kontakt(code: k.code, name: k.name, geprueft: k.geprueft),
+    ];
+    notifyListeners();
+  }
+
+  // ---------------------------------------------------------------
+  // Pakete vom Server
+  // ---------------------------------------------------------------
+
+  Future<void> _empfangen(dynamic roh) async {
+    final krypto = _krypto;
+    final postfach = _postfach;
+    final uebertragung = _uebertragung;
+    final pflege = _pflege;
+    final blockliste = _blockliste;
+    if (krypto == null ||
+        postfach == null ||
+        uebertragung == null ||
+        pflege == null ||
+        blockliste == null) {
+      return;
+    }
+    try {
+      final paket = jsonDecode(roh as String) as Map<String, dynamic>;
+      switch (paket['typ']) {
+        case 'willkommen':
+          verbunden = true;
+          darfEinladen = paket['chef'] == true;
+          await _nameUebernehmen(paket['name'] as String);
+        case 'name':
+          await _nameUebernehmen(paket['name'] as String);
+          _antworten.remove('name')?.complete(paket);
+        case 'einladung' || 'sicherung_ok':
+          _antworten.remove(paket['typ'])?.complete(paket);
+        case 'liste':
+          await _listeUebernehmen(paket, krypto, postfach, pflege, blockliste);
+        case 'vorrat':
+          final neue = await krypto.schluesselNachfuellen(
+            einmal: paket['einmal'] as int,
+            dauer: paket['dauer'] as int,
+          );
+          if (neue != null) _senden(neue);
+        case 'buendel':
+          _buendel.remove(paket['code'])?.complete(paket);
+        case 'nachricht':
+          await _nachrichtEmpfangen(
+            paket,
+            krypto,
+            postfach,
+            uebertragung,
+            pflege,
+          );
+        case 'wartend':
+          // Direkt nach dem Anmelden: Was hat der Server noch nicht?
+          for (final umschlag in postfach.ausgang) {
+            uebertragung.abschicken(umschlag);
+          }
+          await postfach.wartendAbgleichen(
+            Set<String>.from(paket['ids'] as List),
+          );
+          await uebertragung.fehlendeHolen();
+        case 'angenommen':
+          await postfach.rueckmeldung(paket['id'] as String, Stand.angenommen);
+        case 'zugestellt':
+          await postfach.rueckmeldung(paket['id'] as String, Stand.zugestellt);
+        case 'abgelehnt':
+          await _abgelehnt(postfach, paket['id'] as String, paket['text']);
+        case 'datei_ok':
+          uebertragung.bestaetigt(paket['id'] as String, paket['ab'] as int);
+        case 'datei_abgelehnt':
+          for (final u in uebertragung.hochladenBeenden(paket['id'] as String)) {
+            await _abgelehnt(postfach, u.id, paket['text']);
+          }
+        case 'datei_stueck':
+          await uebertragung.stueck(
+            paket['von'] as String,
+            paket['id'] as String,
+            paket['nr'] as int,
+            base64Decode(paket['daten'] as String),
+          );
+        case 'datei_weg':
+          await uebertragung.nichtDa(
+            paket['von'] as String,
+            paket['id'] as String,
+          );
+        case 'update':
+          await updater.angebot(paket);
+        case 'update_stueck':
+          await updater.stueck(
+            paket['nr'] as int,
+            base64Decode(paket['daten'] as String),
+          );
+        case 'update_weg':
+          updater.weg();
+        case 'fehler':
+          if (paket['art'] == 'konto') {
+            kontoUnbekannt = true;
+            angehalten = true;
+          }
+          _antworten.remove(paket['art'])?.complete(paket);
+          _meldungen.add(paket['text'] as String);
+      }
+      notifyListeners();
+    } catch (fehler) {
+      // Ein kaputtes Paket soll die App nicht abstürzen lassen.
+      debugPrint('Unverständliches Paket: ${fehler.runtimeType}');
+    }
+  }
+
+  /// Nur melden, wenn wirklich niemand die Nachricht bekommen hat.
+  Future<void> _abgelehnt(Postfach postfach, String id, Object? grund) async {
+    final n = await postfach.rueckmeldung(id, Stand.abgelehnt);
+    if (n?.stand == Stand.abgelehnt) _meldungen.add('Nicht gesendet: $grund');
+  }
+
+  Future<void> _listeUebernehmen(
+    Map<String, dynamic> paket,
+    Krypto krypto,
+    Postfach postfach,
+    Gruppenpflege pflege,
+    Blockliste blockliste,
+  ) async {
+    final neu = <Kontakt>[];
+    for (final eintrag in paket['kontakte'] as List) {
+      final daten = eintrag as Map<String, dynamic>;
+      final roh = Kontakt.ausJson(daten);
+      // Gehört der Schlüssel vom Server wirklich zu diesem Code?
+      final geprueft = await krypto.kontaktMerken(
+        roh.code,
+        base64Decode(daten['identitaet'] as String),
+      );
+      neu.add(Kontakt(
+        code: roh.code,
+        name: roh.name,
+        online: roh.online,
+        geprueft: geprueft,
+      ));
+    }
+    _alleKontakte = {for (final k in neu) k.code};
+    final fehlt = await blockliste.abgleichen(
+      Set<String>.from(paket['blockiert'] as List? ?? const []),
+      {for (final k in neu) k.code: k.name},
+    );
+    for (final code in fehlt) {
+      _senden({'typ': 'blockieren', 'code': code, 'an': true});
+    }
+    kontakte = neu.where((k) => !blockliste.hat(k.code)).toList();
+    anfragen = _kontaktListe(paket['anfragen'])
+        .where((k) => !blockliste.hat(k.code))
+        .toList();
+    gesendet = List<String>.from(paket['gesendet'] as List);
+
+    for (final k in kontakte) {
+      if (k.geprueft) await postfach.nameMerken(k.code, k.name);
+    }
+    await pflege.liste(paket['gruppen'] as List);
+    await pflege.umbenennen({
+      krypto.code: Gruppe.saubererName(meinName, 20),
+      for (final k in kontakte)
+        if (k.geprueft) k.code: Gruppe.saubererName(k.name, 20),
+    });
+    // Schlüssel und Chats von entfernten Kontakten gleich mitlöschen.
+    for (final code in krypto.gemerkteKontakte) {
+      if (!_alleKontakte.contains(code) && !gesendet.contains(code)) {
+        await postfach.kontaktVergessen(code);
+      }
+    }
+    await _nachUmzug(krypto.tresor);
+    _profilbildVerteilen();
+  }
+
+  /// Auf einem neuen Gerät gibt es noch keine Sitzungen. Die anderen würden
+  /// sonst mit der alten weiterschreiben, die hier niemand lesen kann.
+  Future<void> _nachUmzug(Tresor tresor) async {
+    if (tresor.lesen(Sicherung.umgezogen) == null) return;
+    await tresor.transaktion(
+      () async => tresor.schreiben(Sicherung.umgezogen, null),
+    );
+    for (final k in kontakte) {
+      if (k.geprueft) {
+        unawaited(_still(k.code, (postfach) => postfach.neustart(k.code)));
+      }
+    }
+  }
+
+  Future<void> _nachrichtEmpfangen(
+    Map<String, dynamic> paket,
+    Krypto krypto,
+    Postfach postfach,
+    Uebertragung uebertragung,
+    Gruppenpflege pflege,
+  ) async {
+    final von = paket['von'] as String;
+    final inhalt = paket['inhalt'] as String;
+    final art = paket['art'] as int;
+    final istKontakt = kontakt(von) != null;
+    // Hinweise zu Fremden aus einer Gruppe erscheinen in der Gruppe.
+    final ort = istKontakt ? von : postfach.gruppen.gemeinsame(von)?.id;
+    if (ort == null) return;
+    try {
+      final (eingang, neu, chat) = await postfach.empfangen(
+        von,
+        art,
+        base64Decode(inhalt),
+        istKontakt: istKontakt,
+      );
+      switch (eingang) {
+        case Eingang.nachricht:
+          await uebertragung.holen(chat, neu!);
+        case Eingang.abgelaufen:
+          postfach.hinweis(
+            chat,
+            'Eine Nachricht war schon abgelaufen. '
+            'Stimmt die Uhrzeit auf beiden Geräten?',
+          );
+        case Eingang.gruppe:
+          await pflege.abgleichen();
+        case Eingang.gruppenBitte:
+          pflege.gebeten(von, chat);
+        case Eingang.profilbild:
+          // Damit er weiß, dass er es nicht noch einmal schicken muss.
+          unawaited(_still(von, (postfach) => postfach.stillSchicken(
+              von, von, postfach.profilbilder.bestaetigung(von))));
+        case Eingang.lesebestaetigung ||
+              Eingang.schonDa ||
+              Eingang.unerlaubt ||
+              Eingang.sonstiges:
+          break;
+      }
+    } on SchonVerarbeitet {
+      // Kam schon einmal an, nur unsere Bestätigung ging verloren.
+    } on FormatException {
+      postfach.hinweis(ort, 'Eine Nachricht war ungültig und wurde verworfen.');
+    } on KryptoFehler catch (fehler) {
+      postfach.hinweis(ort, fehler.text);
+      // Haben wir gar keine Sitzung (mehr), beginnen wir eine neue. Nicht
+      // darauf warten: Die Schlüssel dafür kommen über dieselbe Verbindung.
+      if (!await krypto.hatSitzung(von)) {
+        unawaited(_still(von, (postfach) => postfach.neustart(von)));
+      }
+    }
+    // Erst jetzt darf der Server sie löschen. Ging das Speichern schief,
+    // kommen wir hier nicht an, und er schickt sie später noch einmal.
+    _senden({'typ': 'erhalten', 'nr': paket['nr']});
+  }
+
+  List<Kontakt> _kontaktListe(dynamic liste) => [
+        for (final eintrag in liste as List)
+          Kontakt.ausJson(eintrag as Map<String, dynamic>),
+      ];
+
+  /// Verbindung weg: Auf Schlüsselbündel müssen wir nicht mehr warten.
+  void _buendelAbbrechen() {
+    for (final wartet in _buendel.values) {
+      wartet.complete({'ok': false});
+    }
+    _buendel.clear();
+  }
+
+  // ---------------------------------------------------------------
+  // Löschen und Lesen
+  // ---------------------------------------------------------------
+
+  Future<void> _putzen() async {
+    final postfach = _postfach;
+    if (postfach == null || _putzt) return;
+    _putzt = true;
+    try {
+      final weg = await postfach.aufraeumen();
+      // Auch die Restzeiten im offenen Chat erneuern: alle 20 Sekunden, in der
+      // letzten Minute einer Nachricht jede Sekunde.
+      _sekunden = (_sekunden + 1) % 20;
+      final offen = _offenerChat;
+      final neu = offen != null &&
+          (_sekunden == 0 ||
+              chat(offen).any((n) => rest(n) < const Duration(minutes: 1)));
+      if (weg || neu) notifyListeners();
+    } catch (fehler) {
+      debugPrint('Aufräumen: ${fehler.runtimeType}');
+    } finally {
+      _putzt = false;
+    }
+  }
+
+  void vordergrundSetzen(bool wert) {
+    if (_imVordergrund == wert) return;
+    _imVordergrund = wert;
+    // Neu zeichnen: Was jetzt sichtbar ist, wird dabei als gelesen gemeldet.
+    if (wert) notifyListeners();
+  }
+
+  /// Die Oberfläche meldet: Diese Nachricht steht gerade auf dem Bildschirm.
+  void angezeigt(String code, String id) {
+    if (!_imVordergrund || code != _offenerChat) return;
+    _gesehen.putIfAbsent(code, () => {}).add(id);
+    // Kurz sammeln, damit nicht jede einzeln gespeichert wird.
+    _gesehenTimer ??= Timer(const Duration(milliseconds: 300), () {
+      _gesehenTimer = null;
+      unawaited(_gesehenSpeichern());
+    });
+  }
+
+  Future<void> _gesehenSpeichern() async {
+    final postfach = _postfach;
+    final sammlung = {..._gesehen};
+    _gesehen.clear();
+    if (postfach == null || sammlung.isEmpty) return;
+    for (final MapEntry(key: code, value: ids) in sammlung.entries) {
+      try {
+        _abschicken(await postfach.gesehen(code, ids));
+      } catch (fehler) {
+        debugPrint('Gelesen: ${fehler.runtimeType}');
+      }
+    }
+    notifyListeners();
+  }
+
+  void _abschicken(List<Umschlag> umschlaege) {
+    // Ohne Verbindung bleiben sie im Ausgang und gehen beim nächsten Mal raus.
+    if (verbunden) umschlaege.forEach(_uebertragung!.abschicken);
+  }
+
+  // ---------------------------------------------------------------
+  // Was die Oberfläche braucht
+  // ---------------------------------------------------------------
+
+  List<Nachricht> chat(String code) => _postfach?.chat(code) ?? const [];
+
+  int ungelesen(String code) => _postfach?.ungelesen(code) ?? 0;
+
+  int get ungelesenGesamt => [
+        for (final k in kontakte) ungelesen(k.code),
+        for (final g in gruppen) ungelesen(g.id),
+      ].fold(0, (summe, zahl) => summe + zahl);
+
+  bool get imVordergrund => _imVordergrund;
+
+  /// Soll sich die App im Hintergrund melden? Anfangs ja.
+  bool get benachrichtigungen => !_gesetzt(_benachrichtigungAus);
+  Future<void> benachrichtigungenSetzen(bool wert) =>
+      _setzen(_benachrichtigungAus, !wert);
+
+  /// Soll die App beim Öffnen nach Gesicht, Finger oder PIN fragen?
+  bool get sperreAktiv => _gesetzt(_sperreAn);
+  Future<void> sperreSetzen(bool wert) => _setzen(_sperreAn, wert);
+
+  /// Bis zu welcher Version kennt der Nutzer die Neuigkeiten?
+  String? get neuesGesehen {
+    final bytes = _krypto?.tresor.lesen(_neuesGesehen);
+    return bytes == null ? null : utf8.decode(bytes);
+  }
+
+  Future<void> neuesGesehenSetzen(String version) async {
+    final tresor = _krypto?.tresor;
+    await tresor?.transaktion(
+      () async => tresor.schreiben(_neuesGesehen, utf8.encode(version)),
+    );
+  }
+
+  bool _gesetzt(String name) => _krypto?.tresor.lesen(name) != null;
+
+  Future<void> _setzen(String name, bool wert) async {
+    final tresor = _krypto?.tresor;
+    if (tresor == null) return;
+    await tresor.transaktion(() async {
+      tresor.schreiben(name, wert ? Uint8List.fromList([1]) : null);
+    });
+    notifyListeners();
+  }
+
+  Duration rest(Nachricht n) => _postfach?.rest(n) ?? Duration.zero;
+
+  /// Wie weit ein Anhang übertragen ist (0 bis 1), oder null.
+  double? fortschritt(String id) => _uebertragung?.fortschritt(id);
+
+  Nachricht? nachricht(String code, String id) =>
+      _postfach?.nachricht(code, id);
+
+  /// Entschlüsselt ein Bild zum Anzeigen. Es wird nirgends gespeichert.
+  /// Wirft [DateiFehler] oder [BildFehler], wenn etwas nicht stimmt.
+  Future<Uint8List> bildLesen(String code, Nachricht n) async =>
+      // Auch Bilder von anderen prüfen, bevor das Handy sie auspackt.
+      bildSaeubern(await anhangLesen(code, n)).bytes;
+
+  /// Gleich wird ein Bild gezeigt: Ab jetzt läuft die Zeit, und der Absender
+  /// löscht seine Kopie. false heißt: Das ließ sich nicht speichern. Dann darf
+  /// es auch nicht gezeigt werden.
+  Future<bool> bildAngesehen(String code, String id) async {
+    final postfach = _postfach;
+    if (postfach == null) return false;
+    try {
+      _abschicken(await postfach.gesehen(code, {id}));
+    } catch (fehler) {
+      debugPrint('Bild ansehen: ${fehler.runtimeType}');
+    }
+    notifyListeners();
+    return postfach.nachricht(code, id)?.gesehen ?? false;
+  }
+
+  Future<void> bildGeschlossen(String code, String id) async {
+    try {
+      await _postfach?.bildGeschlossen(code, id);
+      notifyListeners();
+    } catch (fehler) {
+      debugPrint('Bild schließen: ${fehler.runtimeType}');
+    }
+  }
+
+  /// Entschlüsselt einen Anhang in den Arbeitsspeicher.
+  Future<Uint8List> anhangLesen(String code, Nachricht n) async {
+    final postfach = _postfach;
+    final anhang = n.anhang;
+    if (postfach == null || anhang == null) throw const DateiFehler();
+    return postfach.dateien.lesen(code, n.id, anhang);
+  }
+
+  Frist fristFuer(String code) =>
+      _postfach?.fristFuer(code) ?? Frist.stunden24;
+
+  /// Gilt für neue Nachrichten, die ich ab jetzt schreibe.
+  Future<void> fristSetzen(String code, Frist frist) async {
+    await _postfach?.fristSetzen(code, frist);
+    notifyListeners();
+  }
+
+  Kontakt? kontakt(String code) {
+    for (final k in kontakte) {
+      if (k.code == code) return k;
+    }
+    return null;
+  }
+
+  /// Das Profilbild von mir oder einem Kontakt, oder null.
+  Uint8List? profilbild(String code) =>
+      _postfach?.profilbilder.von(binIch(code) ? Profilbilder.ich : code);
+
+  /// null entfernt mein Bild, auch bei allen Kontakten.
+  Future<void> profilbildSetzen(Uint8List? bild) async {
+    await _postfach?.profilbilder.setzen(bild, [
+      for (final k in kontakte)
+        if (k.geprueft) k.code,
+    ]);
+    _profilbildVerteilen();
+    notifyListeners();
+  }
+
+  /// Schickt mein Bild an alle Kontakte, die es noch nicht haben.
+  void _profilbildVerteilen() {
+    for (final k in kontakte) {
+      if (k.geprueft && (_postfach?.profilbilder.faellig(k.code) ?? false)) {
+        unawaited(_still(k.code, (postfach) => postfach.profilbildSchicken(k.code)));
+      }
+    }
+  }
+
+  void chatGeoeffnet(String code) => _offenerChat = code;
+
+  Future<void> chatGeschlossen() async {
+    final code = _offenerChat;
+    _offenerChat = null;
+    final postfach = _postfach;
+    if (code == null || postfach == null) return;
+    try {
+      await _gesehenSpeichern();
+      await postfach.chatVerlassen(code);
+      notifyListeners();
+    } catch (fehler) {
+      debugPrint('Chat schließen: ${fehler.runtimeType}');
+    }
+  }
+
+  /// Holt eine Einladung für jemanden, der noch kein Konto hat. null, wenn der
+  /// Server keine geschickt hat.
+  Future<String?> einladen() async {
+    final paket = await _fragen({'typ': 'einladen'}, 'einladung');
+    return paket == null ? null : einladungLesen(paket['code'] as String);
+  }
+
+  /// Schickt ein Paket und wartet auf die Antwort. Bei null hat es nicht
+  /// geklappt. Der Grund kommt dann immer als Meldung.
+  Future<Map<String, dynamic>?> _fragen(
+    Map<String, dynamic> paket,
+    String antwort,
+  ) async {
+    if (!verbunden || !_senden(paket)) {
+      _meldungen.add('Gerade keine Verbindung zum Server.');
+      return null;
+    }
+    _antworten.remove(antwort)?.complete(null);
+    final wartet = _antworten[antwort] = Completer<Map<String, dynamic>?>();
+    final da = await wartet.future.timeout(geduld, onTimeout: () => null);
+    if (da == null) {
+      _meldungen.add('Der Server hat darauf nicht geantwortet. Vielleicht läuft '
+          'dort noch eine ältere Version.');
+    }
+    return da?['typ'] == 'fehler' ? null : da; // den Grund nennt er selbst
+  }
+
+  String get meinName => _konto?.name ?? '';
+
+  /// Bei false kommt der Grund als Meldung.
+  Future<bool> nameAendern(String name) async =>
+      await _fragen({'typ': 'name', 'name': name}, 'name') != null;
+
+  /// Auch nach einem Umzug kennt der Server den neuesten Namen.
+  Future<void> _nameUebernehmen(String name) async {
+    final konto = _konto;
+    if (konto == null || konto.name == name || name.trim().isEmpty) return;
+    final neu = _konto = konto.mitName(name);
+    await kontoSpeichern?.call(neu);
+  }
+
+  /// Alles für eine Datei, mit der man auf ein anderes Gerät ziehen kann.
+  Sicherung? sicherungErstellen() {
+    final konto = _konto;
+    final krypto = _krypto;
+    return konto == null || krypto == null
+        ? null
+        : Sicherung.erstellen(konto, krypto.tresor);
+  }
+
+  /// Sagt dem Server, dass ab jetzt nur noch diese Sicherung gilt.
+  Future<bool> sicherungGilt(Sicherung sicherung) async =>
+      await _fragen(
+        {'typ': 'sicherung', 'geheim': sicherung.umzug},
+        'sicherung_ok',
+      ) !=
+      null;
+
+  // ---------------------------------------------------------------
+  // Blockieren
+  // ---------------------------------------------------------------
+
+  List<({String code, String name})> get blockierte => _blockliste?.alle ?? const [];
+
+  bool istBlockiert(String code) => _blockliste?.hat(code) ?? false;
+
+  /// Auch true, wenn er blockiert ist.
+  bool istKontakt(String code) => _alleKontakte.contains(code);
+
+  /// Gilt sofort, auch ohne Verbindung. Der Server erfährt es dann später.
+  Future<void> blockieren(String code, String name) async {
+    await _blockliste?.eintragen(code, name);
+    kontakte = kontakte.where((k) => k.code != code).toList();
+    anfragen = anfragen.where((k) => k.code != code).toList();
+    _senden({'typ': 'blockieren', 'code': code, 'an': true});
+    notifyListeners();
+  }
+
+  /// false, wenn wir gerade nicht verbunden sind.
+  bool freigeben(String code) {
+    if (!verbunden) return false;
+    _blockliste?.freigeben(code);
+    return _senden({'typ': 'blockieren', 'code': code, 'an': false});
+  }
+
+  // Wen ich selbst anfrage oder annehme, der darf auch mein Profilbild sehen.
+
+  bool anfrageSenden(String code) {
+    unawaited(_postfach?.profilbilder.erlauben(code));
+    return _senden({'typ': 'anfrage', 'code': code});
+  }
+
+  void annehmen(String code) {
+    unawaited(_postfach?.profilbilder.erlauben(code));
+    _senden({'typ': 'annehmen', 'code': code});
+  }
+
+  /// Eine Anfrage ablehnen oder die eigene zurückziehen.
+  void ablehnen(String code) {
+    unawaited(_postfach?.profilbilder.erlauben(code, ja: false));
+    _senden({'typ': 'ablehnen', 'code': code});
+  }
+
+  void entfernen(String code) => _senden({'typ': 'entfernen', 'code': code});
+
+  /// Verschlüsselt und verschickt. Gibt null zurück, wenn alles geklappt hat,
+  /// sonst einen Fehlertext. Es wird NIE etwas unverschlüsselt gesendet.
+  /// [chat] ist der Code eines Kontakts oder die Nummer einer Gruppe.
+  Future<String?> nachrichtSenden(String chat, String text) =>
+      _verschicken(
+        chat,
+        (postfach, an) async =>
+            postfach.schreiben(chat, an, await _linksSaeubern(text)),
+      );
+
+  /// Verschickt ein Bild in Originalqualität, aber ohne versteckte Daten.
+  Future<String?> bildSenden(String chat, String text, SauberesBild bild) =>
+      _verschicken(
+        chat,
+        (postfach, an) async =>
+            postfach.bildSchreiben(chat, an, await _linksSaeubern(text), bild),
+      );
+
+  /// Benutzen nur die Tests, um TikTok nachzuspielen.
+  @visibleForTesting
+  Future<String> Function(String text) aufloesen = tiktokAufloesen;
+
+  Future<String> _linksSaeubern(String text) async {
+    if (!hatTiktokKurzlink(text)) return text;
+    final sauber = await aufloesen(text);
+    if (hatTiktokKurzlink(sauber)) {
+      _meldungen.add('TikTok hat nicht geantwortet. Der Link wurde so '
+          'verschickt, wie er war.');
+    }
+    return sauber;
+  }
+
+  Future<String?> tonSenden(String chat, Uint8List ton) =>
+      _verschicken(chat, (postfach, an) => postfach.tonSchreiben(chat, an, ton));
+
+  Future<String?> _verschicken(
+    String chat,
+    Future<List<Umschlag>> Function(Postfach postfach, List<String> an) schreiben,
+  ) =>
+      _einreihen(() async {
+        final postfach = _postfach;
+        if (postfach == null) return 'Es gibt kein Konto.';
+        try {
+          final gruppe = postfach.gruppen[chat];
+          final an = <String>[];
+          final fehlt = <String>[];
+          for (final code in gruppe?.empfaenger(postfach.krypto.code) ?? [chat]) {
+            try {
+              await _sitzungSichern(code, postfach.krypto);
+              an.add(code);
+            } on KryptoFehler {
+              // In einer Gruppe soll einer nicht alle anderen aufhalten.
+              if (gruppe == null || !verbunden) rethrow;
+              fehlt.add(nameIn(gruppe, code));
+            }
+          }
+          if (an.isEmpty) return 'Gerade ist niemand da, der das lesen könnte.';
+          _abschicken(await schreiben(postfach, an));
+          if (fehlt.isNotEmpty) {
+            _meldungen.add('Nicht gesendet an: ${fehlt.join(', ')}');
+          }
+          notifyListeners();
+          return null;
+        } on KryptoFehler catch (fehler) {
+          return fehler.text;
+        } catch (fehler) {
+          debugPrint('Senden: ${fehler.runtimeType}');
+          return 'Senden fehlgeschlagen.';
+        }
+      });
+
+  /// Verschickt etwas, das in keinem Chat steht. Klappt es nicht, wird es
+  /// später von selbst nachgeholt.
+  Future<void> _still(
+    String an,
+    Future<List<Umschlag>> Function(Postfach postfach) schreiben,
+  ) =>
+      _einreihen(() async {
+        final postfach = _postfach;
+        if (postfach == null) return;
+        try {
+          await _sitzungSichern(an, postfach.krypto);
+          _abschicken(await schreiben(postfach));
+        } catch (fehler) {
+          debugPrint('Still: ${fehler.runtimeType}');
+        }
+      });
+
+  /// Immer nur eine Sendung auf einmal, in der richtigen Reihenfolge.
+  Future<T> _einreihen<T>(Future<T> Function() aufgabe) {
+    final ergebnis = _sendeKette.then((_) => aufgabe());
+    _sendeKette = ergebnis.then<void>((_) {}, onError: (Object _) {});
+    return ergebnis;
+  }
+
+  Future<void> _sitzungSichern(String an, Krypto krypto) async {
+    if (await krypto.hatSitzung(an)) return;
+    if (!verbunden) {
+      throw const KryptoFehler('Gerade keine Verbindung zum Server.');
+    }
+    await krypto.sitzungAufbauen(an, await _buendelHolen(an));
+  }
+
+  Future<Map<String, dynamic>> _buendelHolen(String code) async {
+    final wartet = _buendel[code] = Completer<Map<String, dynamic>>();
+    _senden({'typ': 'buendel', 'code': code});
+    final antwort = await wartet.future.timeout(
+      const Duration(seconds: 8),
+      onTimeout: () => {'ok': false},
+    );
+    if (antwort['ok'] != true) {
+      throw const KryptoFehler('Der Server hat keine Schlüssel geschickt.');
+    }
+    return antwort;
+  }
+
+  // ---------------------------------------------------------------
+  // Gruppen
+  // ---------------------------------------------------------------
+
+  List<Gruppe> get _alleGruppen => _postfach?.gruppen.alle ?? const [];
+
+  List<Gruppe> get gruppen =>
+      _alleGruppen.where((g) => g.beigetreten).toList();
+
+  /// Gruppen, zu denen ich eingeladen bin.
+  List<Gruppe> get einladungen =>
+      _alleGruppen.where((g) => !g.beigetreten).toList();
+
+  Gruppe? gruppe(String id) => _postfach?.gruppen[id];
+
+  bool binIch(String code) => code == _konto?.code;
+
+  /// Ein „~“ davor heißt: nicht in meinen Kontakten. Den Namen hat dann nur
+  /// der Chef der Gruppe genannt. So kann sich niemand als Freund ausgeben.
+  String nameIn(Gruppe? g, String code) {
+    if (binIch(code)) return 'Du';
+    return kontakt(code)?.name ?? '~${g?.mitglied(code)?.name ?? 'Ehemals dabei'}';
+  }
+
+  Future<String?> gruppeAnlegen(String name, List<Kontakt> mitglieder) =>
+      _gruppeTun((pflege) => pflege.anlegen(name, _konto!.name, _alsMitglieder(mitglieder)));
+
+  Future<String?> gruppeAendern(
+    String id, {
+    String? name,
+    List<Kontakt> dazu = const [],
+    Set<String> weg = const {},
+  }) =>
+      _gruppeTun((pflege) => pflege.aendern(id,
+          name: name, dazu: _alsMitglieder(dazu), weg: weg));
+
+  Future<String?> gruppeBeitreten(String id) =>
+      _gruppeTun((pflege) => pflege.beitreten(id));
+
+  /// Austreten, ablehnen oder (als Chef) auflösen.
+  Future<String?> gruppeVerlassen(String id) =>
+      _gruppeTun((pflege) => pflege.verlassen(id));
+
+  static List<Mitglied> _alsMitglieder(List<Kontakt> kontakte) =>
+      [for (final k in kontakte) Mitglied(k.code, k.name)];
+
+  /// Gibt null zurück, wenn es geklappt hat, sonst einen Fehlertext.
+  Future<String?> _gruppeTun(Future<void> Function(Gruppenpflege pflege) tun) async {
+    final pflege = _pflege;
+    if (pflege == null || !verbunden) return 'Gerade keine Verbindung zum Server.';
+    await tun(pflege);
+    notifyListeners();
+    return null;
+  }
+
+  String? sicherheitsnummer(String code) => _krypto?.sicherheitsnummer(code);
+
+  bool verglichen(String code) => _krypto?.verglichen(code) ?? false;
+
+  Future<void> verglichenSetzen(String code, bool wert) async {
+    await _krypto?.verglichenSetzen(code, wert);
+    notifyListeners();
+  }
+
+  bool kontoLoeschen() => verbunden && _senden({'typ': 'konto_loeschen'});
+
+  /// Gibt false zurück, wenn wir gerade nicht verbunden sind.
+  bool _senden(Map<String, dynamic> paket) {
+    final socket = _socket;
+    if (socket == null) return false;
+    socket.add(jsonEncode(paket));
+    return true;
+  }
+}

@@ -1,0 +1,371 @@
+// Tests für die Hilfsfunktionen. Starten mit: flutter test
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:fuchsbau_messenger/adresse.dart';
+import 'package:fuchsbau_messenger/code.dart';
+import 'package:fuchsbau_messenger/frist.dart';
+import 'package:fuchsbau_messenger/link.dart';
+import 'package:fuchsbau_messenger/krypto/code_bindung.dart';
+import 'package:fuchsbau_messenger/melder.dart';
+import 'package:fuchsbau_messenger/nachricht.dart';
+import 'package:fuchsbau_messenger/neues.dart';
+import 'package:fuchsbau_messenger/tiktok.dart';
+import 'package:fuchsbau_messenger/ton.dart';
+import 'package:fuchsbau_messenger/version.dart';
+import 'package:fuchsbau_messenger/video.dart';
+import 'package:fuchsbau_messenger/youtube.dart';
+
+void main() {
+  test('Adresse ohne Port bekommt den Standard-Port', () {
+    expect(
+      serverAdresse(' 192.168.8.20 ').toString(),
+      'wss://192.168.8.20:8765',
+    );
+  });
+
+  test('Eigener Port bleibt erhalten', () {
+    expect(serverAdresse('10.0.2.2:9000').toString(), 'wss://10.0.2.2:9000');
+  });
+
+  test('Namen gehen auch, Unsinn wird abgelehnt', () {
+    expect(serverAdresse('Chat.Beispiel.at').toString(),
+        'wss://chat.beispiel.at:8765');
+    for (final unsinn in ['a b', 'a/b', 'x@y.at', '-a.at', 'a..b', '1.2.3']) {
+      expect(serverAdresse(unsinn), isNull, reason: unsinn);
+    }
+    expect(serverAdresse('192.168.1.999'), isNull);
+    expect(serverAdresse('192.168.1.5:abc'), isNull);
+    expect(serverAdresse(''), isNull);
+  });
+
+  test('Einladung wird gelesen, auch als kopierter Text', () {
+    const code = 'SRV-7K2M-9QXD-4TRW-H6PA';
+    const ein = 'EIN-AAAA-BBBB-CCCC-DDDD';
+    const text = 'fuchsbau://192.168.8.20:8765/$code/$ein';
+    final server = serverTextLesen(' $text\n')!;
+    expect(server.adresse.toString(), 'wss://192.168.8.20:8765');
+    expect(server.code, code);
+    expect(server.einladung, ein);
+    expect(serverText(server.adresse, code, ein), text);
+    for (final falsch in ['$text/x', text.replaceFirst('EIN', 'FUX'), 'a$text', text.replaceFirst('/EIN', 'EIN')]) {
+      expect(serverTextLesen(falsch), isNull, reason: falsch);
+    }
+    expect(serverTextLesen('https://example.com/$code'), isNull);
+    expect(serverTextLesen('fuchsbau://192.168.8.20:8765/FUX-1'), isNull);
+    expect(serverTextLesen('fuchsbau://x@y.at/$code'), isNull);
+  });
+
+  test('App und Server berechnen denselben Server-Code', () {
+    expect(
+      codeAusZertifikatSofort(Uint8List.fromList(List.generate(32, (i) => i))),
+      'SRV-FUB7-AXHS-YHBH-GW4W',
+    );
+  });
+
+  test('Meldungen verraten weder Namen noch Text', () {
+    expect(Melder.text(1, 0), 'Neue Nachricht');
+    expect(Melder.text(3, 1), '3 neue Nachrichten, Neue Kontaktanfrage');
+    expect(Melder.text(0, 0, 2), 'Einladung in eine Gruppe');
+  });
+
+  test('Ton: Länge, Zeit und Wellenform', () {
+    expect(Ton.dauer(Ton.bytesProSekunde * 90), const Duration(seconds: 90));
+    expect(Ton.text(const Duration(seconds: 67)), '1:07');
+
+    // Erste Hälfte Stille, zweite Hälfte laut.
+    final ton = Uint8List(96000);
+    final werte = ByteData.sublistView(ton);
+    for (var i = 24000; i < 48000; i++) {
+      werte.setInt16(i * 2, i % 80 < 40 ? 20000 : -20000, Endian.little);
+    }
+    final welle = Ton.wellenform(ton);
+    expect(welle, hasLength(Ton.balken));
+    expect(welle.take(24), everyElement(0));
+    expect(welle.skip(24), everyElement(255));
+    // Winzige und leere Aufnahmen dürfen nichts kaputt machen.
+    expect(Ton.wellenform(Uint8List(0)), hasLength(Ton.balken));
+    expect(Ton.wellenform(Uint8List(2)), hasLength(Ton.balken));
+  });
+
+  test('Uhrzeit hat immer zwei Stellen', () {
+    final zeit = DateTime(2026, 12, 22, 9, 5);
+    final nachricht = Nachricht(
+      id: 'x',
+      nr: 1,
+      eigene: true,
+      text: 'B',
+      zeit: zeit.toUtc(),
+      ablauf: zeit.toUtc(),
+    );
+    expect(nachricht.uhrzeit, '09:05');
+  });
+
+  test('Restzeit als Text', () {
+    expect(restText(const Duration(hours: 24)), 'noch 24 Std');
+    expect(restText(const Duration(minutes: 59)), 'noch 59 Min');
+    expect(restText(const Duration(seconds: 59)), 'noch 59 Sek');
+    expect(restText(const Duration(milliseconds: 900)), 'gleich weg');
+  });
+
+  test('Codes werden in die richtige Form gebracht', () {
+    const richtig = 'FUX-7K2M-9QXD-4TRW-H6PA';
+    expect(codeLesen(richtig), richtig);
+    expect(codeLesen(' fux 7k2m 9qxd 4trw h6pa '), richtig);
+    expect(codeLesen('7K2M9QXD4TRWH6PA'), richtig);
+  });
+
+  test('Falsche Codes werden abgelehnt', () {
+    expect(codeLesen(''), isNull);
+    expect(codeLesen('FUX-7K2M-9QXD-4TRW'), isNull);
+    expect(codeLesen('FUX-7K2M-9QXD-4TRW-H6P0'), isNull); // 0 gibt es nicht
+    expect(codeLesen('https://example.com'), isNull);
+  });
+
+  test('YouTube: Die Kennung des Absenders wird entfernt', () {
+    const id = 'dQw4w9WgXcQ';
+    const kurz = 'https://youtu.be/$id';
+    for (final MapEntry(key: vorher, value: nachher) in {
+      '$kurz?si=AbC_1-2xyz': kurz,
+      '$kurz?SI=AbC': kurz,
+      '$kurz?si=AbC&t=90': '$kurz?t=90',
+      '$kurz?t=1h2m3s&si=AbC': '$kurz?t=1h2m3s',
+      '$kurz&si=AbC': kurz,
+      '$kurz;si=AbC': kurz,
+      '$kurz#si=AbC': kurz,
+      '$kurz?si=a?si=b&&si=c': kurz,
+      '$kurz?t=5%26si=AbC': kurz,
+      '$kurz?%73i=AbC': kurz,
+      '$kurz?ganz_neu=Kennung': kurz,
+      'HTTPS://YOUTU.BE/$id?si=x': 'HTTPS://YOUTU.BE/$id',
+      'youtu.be/$id?si=x': 'youtu.be/$id',
+      'https://ich@youtu.be/$id?si=x': 'https://ich@youtu.be/$id',
+      'https://youtu.be:443/$id?si=x': 'https://youtu.be:443/$id',
+      'https://youtu.be./$id?si=x': 'https://youtu.be./$id',
+      'https://www.youtube.com/watch?v=$id&feature=shared&pp=ygU&ab_channel=Ich':
+          'https://www.youtube.com/watch?v=$id',
+      'https://m.youtube.com/watch?si=x&v=$id&start=7':
+          'https://m.youtube.com/watch?v=$id&start=7',
+      'https://music.youtube.com/watch?v=$id&si=x':
+          'https://music.youtube.com/watch?v=$id',
+      'https://youtube.com/shorts/$id?si=x&feature=share':
+          'https://youtube.com/shorts/$id',
+      'https://www.youtube.com/live/$id?si=x': 'https://www.youtube.com/live/$id',
+      'https://youtube.com/@kanal?si=x': 'https://youtube.com/@kanal',
+      'https://youtube.com/playlist?list=PLab_1&si=x':
+          'https://youtube.com/playlist?list=PLab_1',
+      'https://www.youtube.at/watch?v=$id&si=x': 'https://www.youtube.at/watch?v=$id',
+      'https://www.youtube.co.uk/watch?v=$id&si=x':
+          'https://www.youtube.co.uk/watch?v=$id',
+      // Der Satz drumherum bleibt, wie er ist.
+      'Schau ($kurz?si=x), super!': 'Schau ($kurz), super!',
+      'Kennst du $kurz?': 'Kennst du $kurz?',
+      'eins $kurz?si=a\nzwei $kurz?si=b.': 'eins $kurz\nzwei $kurz.',
+      '$kurz?si=x😂 haha': '$kurz😂 haha',
+      // Alles andere wird nicht angefasst.
+      'https://example.com/?si=x&a=1': 'https://example.com/?si=x&a=1',
+      'https://notyoutube.com/watch?v=$id&si=x':
+          'https://notyoutube.com/watch?v=$id&si=x',
+      'https://youtube.com.boese.at/watch?si=x': 'https://youtube.com.boese.at/watch?si=x',
+      'Wie geht\u2019s? Gut & dir?': 'Wie geht\u2019s? Gut & dir?',
+      '': '',
+    }.entries) {
+      expect(youtubeKuerzen(vorher), nachher, reason: vorher);
+      // Zweimal kürzen ändert nichts mehr, und das Video wird noch gefunden.
+      expect(youtubeKuerzen(nachher), nachher);
+      expect(
+        [for (final v in YoutubeVideo.finden(nachher)) v.id],
+        [for (final v in YoutubeVideo.finden(vorher)) v.id],
+      );
+    }
+    // Riesige Eingaben halten die App nicht auf.
+    final uhr = Stopwatch()..start();
+    youtubeKuerzen('youtu.be/?${'&si=' * 20000}');
+    youtubeKuerzen('${'a.' * 20000}youtu.be/');
+    youtubeKuerzen('https://' * 5000);
+    expect(uhr.elapsedMilliseconds, lessThan(2000));
+  });
+
+  test('YouTube: findet Links und lässt sich nicht austricksen', () {
+    List<(String, int)> f(String text) =>
+        [for (final v in YoutubeVideo.finden(text)) (v.id, v.start)];
+
+    const id = 'dQw4w9WgXcQ';
+    for (final link in [
+      'https://www.youtube.com/watch?v=$id',
+      'http://youtube.com/watch?feature=shared&v=$id&list=abc',
+      'https://m.youtube.com/watch?v=$id#x',
+      'youtu.be/$id',
+      'https://youtu.be/$id?si=AbC_1-2',
+      'https://youtube.com/shorts/$id',
+      'https://www.youtube.com/live/$id?feature=share',
+      'HTTPS://YouTu.be/$id',
+      'Schau mal: (https://youtu.be/$id), super!',
+    ]) {
+      expect(f(link), [(id, 0)], reason: link);
+    }
+    expect(f('https://youtu.be/$id?t=90'), [(id, 90)]);
+    expect(f('https://youtu.be/$id?si=x&t=1h2m3s'), [(id, 3723)]);
+    expect(f('https://www.youtube.com/watch?t=42s&v=$id'), [(id, 42)]);
+    // Derselbe zählt nur einmal, und bei drei ist Schluss.
+    expect(f('youtu.be/$id youtu.be/$id'), hasLength(1));
+    expect(f([for (var i = 0; i < 9; i++) 'youtu.be/aaaaaaaaaa$i'].join(' ')),
+        hasLength(3));
+
+    for (final falsch in [
+      'https://youtu.be/kurz',
+      'https://youtu.be/${id}zulang',
+      'https://youtube.com.boese.at/watch?v=$id',
+      'https://notyoutube.com/watch?v=$id',
+      'https://boese.at/youtu.be/$id',
+      'https://ich@youtu.be/$id',
+      'https://www.youtube.com/@kanal',
+      'https://vimeo.com/123456789',
+      'Kein Link',
+    ]) {
+      expect(f(falsch), isEmpty, reason: falsch);
+    }
+    // In die Seite kommt nur die geprüfte Nummer.
+    final video = YoutubeVideo.finden(
+      'https://youtu.be/$id?t=5"><script>&autoplay=0&list=x',
+    ).single;
+    expect(
+      video.seite,
+      contains('src="https://www.youtube-nocookie.com/embed/$id'
+          '?autoplay=1&playsinline=1&rel=0&start=5"'),
+    );
+    expect(video.seite, isNot(contains('script>')));
+    // Endlose Eingaben dürfen die App nicht aufhalten.
+    final uhr = Stopwatch()..start();
+    f('youtube.com/watch?${'&v=' * 2000}');
+    f('${'https://' * 700}youtu.be/');
+    expect(uhr.elapsedMilliseconds, lessThan(500));
+  });
+
+  test('TikTok: findet Links, und nur die Nummer kommt in die Seite', () {
+    List<String> f(String text) => [for (final v in TiktokVideo.finden(text)) v.id];
+    const id = '6718335390845095173';
+    for (final link in [
+      'https://www.tiktok.com/@scout2015/video/$id',
+      'https://www.tiktok.com/@scout.2015_x/video/$id?_t=ZN-8&_r=1',
+      'https://www.tiktok.com/@/video/$id',
+      'https://m.tiktok.com/video/$id',
+      'tiktok.com/@a/photo/$id',
+      'https://www.tiktok.com/player/v1/$id',
+      'Schau (https://www.tiktok.com/@a/video/$id), toll!',
+    ]) {
+      expect(f(link), [id], reason: link);
+    }
+    for (final falsch in [
+      'https://www.tiktok.com/@scout2015',
+      'https://www.tiktok.com/@a/video/123',
+      'https://www.tiktok.com/@a/video/${id}1234567',
+      'https://tiktok.com.boese.at/@a/video/$id',
+      'https://nichttiktok.com/@a/video/$id',
+      'https://boese.at/tiktok.com/@a/video/$id',
+      'https://vm.tiktok.com/ZM8PAbcdA/',
+    ]) {
+      expect(f(falsch), isEmpty, reason: falsch);
+    }
+    final seite = TiktokVideo.finden(
+      'https://www.tiktok.com/@a/video/$id?x="><script>&autoplay=0',
+    ).single.seite;
+    expect(seite, contains('src="https://www.tiktok.com/player/v1/$id?autoplay=1&rel=0"'));
+    expect(seite, contains("default-src 'none'; style-src 'unsafe-inline'; "
+        'frame-src https://www.tiktok.com"'));
+    expect(seite, isNot(contains('script>')));
+    // Beide Arten zusammen, höchstens drei.
+    final alle = Video.finden('youtu.be/dQw4w9WgXcQ tiktok.com/@a/video/$id '
+        'tiktok.com/@a/video/${id}1 tiktok.com/@a/video/${id}2');
+    expect([for (final v in alle) v.dienst], ['YouTube', 'TikTok', 'TikTok']);
+  });
+
+  test('TikTok: Kennungen kommen weg', () {
+    const id = '6718335390845095173';
+    const sauber = 'https://www.tiktok.com/@scout2015/video/$id';
+    for (final MapEntry(key: vorher, value: nachher) in {
+      '$sauber?_t=ZN-8abc&_r=1&is_from_webapp=1&sender_device=pc': sauber,
+      '$sauber?_t=a#x': sauber,
+      '$sauber/?_t=a': sauber,
+      'http://m.tiktok.com/@scout2015/video/$id?_t=a': sauber,
+      'Schau ($sauber?_t=a), super!': 'Schau ($sauber), super!',
+      'Kennst du $sauber?': 'Kennst du $sauber?',
+      'https://example.com/?_t=1': 'https://example.com/?_t=1',
+    }.entries) {
+      expect(tiktokKuerzen(vorher), nachher, reason: vorher);
+      expect(tiktokKuerzen(nachher), nachher);
+    }
+  });
+
+  test('TikTok: Kurzlinks werden aufgelöst, aber nur bei TikTok', () async {
+    const id = '6718335390845095173';
+    const ziel = 'https://www.tiktok.com/@scout2015/video/$id';
+    final gefragt = <String>[];
+    Future<String> loese(String text, Map<String, String> netz) {
+      gefragt.clear();
+      return tiktokAufloesen(text, umleitung: (uri) async {
+        gefragt.add('$uri');
+        final weiter = netz['$uri'];
+        return weiter == null ? null : uri.resolve(weiter);
+      });
+    }
+
+    const kurz = 'https://vm.tiktok.com/ZM8PAbcdA/';
+    expect(await loese('Schau: $kurz', {kurz: '$ziel?_t=GEHEIM&_r=1'}), 'Schau: $ziel');
+    expect(gefragt, [kurz]);
+    // Über Umwege, und die Kennung in der Adresse schicken wir gar nicht mit.
+    expect(
+      await loese('vt.tiktok.com/ZS1abc?k=GEHEIM', {
+        'https://vt.tiktok.com/ZS1abc': 'https://www.tiktok.com/t/ZS1abc/',
+        'https://www.tiktok.com/t/ZS1abc/': '/@scout2015/video/$id?_t=x',
+      }),
+      ziel,
+    );
+    // Niemals woanders hin, nie ohne TLS, nie im Kreis.
+    for (final boese in [
+      'https://boese.at/@a/video/$id',
+      'https://tiktok.com.boese.at/@a/video/$id',
+      'http://www.tiktok.com/t/abcdef',
+      'https://192.168.0.1/',
+      'file:///etc/passwd',
+      kurz,
+    ]) {
+      expect(await loese(kurz, {kurz: boese}), kurz, reason: boese);
+      expect(gefragt.toSet(), {kurz}, reason: boese);
+      expect(gefragt.length, lessThanOrEqualTo(4));
+    }
+    expect(await loese(kurz, {}), kurz); // TikTok antwortet nicht
+    expect(await loese('Kein Link, https://example.org/t/abcdef', {}),
+        'Kein Link, https://example.org/t/abcdef');
+    expect(gefragt, isEmpty);
+    // Nicht beliebig viele Anfragen aus einer Nachricht.
+    await loese([for (var i = 0; i < 50; i++) 'vm.tiktok.com/ZMabcd$i'].join(' '), {});
+    expect(gefragt, hasLength(3));
+    final uhr = Stopwatch()..start();
+    tiktokKuerzen('tiktok.com/@${'a' * 20000}');
+    hatTiktokKurzlink('${'https://' * 5000}vm.tiktok.com/');
+    TiktokVideo.finden('${'tiktok.com/@a/video/' * 5000}1');
+    expect(uhr.elapsedMilliseconds, lessThan(1000));
+  });
+
+  test('Neuigkeiten: lesen und nur zeigen, was man noch nicht kennt', () {
+    final alle = neuesLesen('# 0.3\r\nNeu\r\n- A\r\n- B\r\n\r\n# 0.2\r\n- C # 1\r\n# 0.1\r\n- D');
+    expect([for (final n in alle) n.version], ['0.3', '0.2', '0.1']);
+    expect(alle[0].text, 'Neu\n• A\n• B');
+    expect(alle[1].text, '• C # 1');
+    List<String> seit(String? v) => [for (final n in neuSeit(alle, v)) n.version];
+    expect(seit(null), ['0.3']);
+    expect(seit('0.3'), isEmpty);
+    expect(seit('0.1'), ['0.3', '0.2']); // zwei Updates auf einmal
+    expect(neuesLesen(''), isEmpty);
+  });
+
+  test('assets/neues.txt passt zur Version', () {
+    final alle = neuesLesen(File('assets/neues.txt').readAsStringSync());
+    final teile = versionsName.split('.').map(int.parse).toList();
+    final naechste = '${teile[0]}.${teile[1]}.${teile[2] + 1}';
+    expect(alle.first.version, anyOf(versionsName, naechste));
+    expect(alle.every((n) => n.text.isNotEmpty), isTrue);
+  });
+}
