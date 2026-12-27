@@ -20,6 +20,7 @@ import 'package:fuchsbau_messenger/modelle.dart';
 import 'package:fuchsbau_messenger/nachricht.dart';
 import 'package:fuchsbau_messenger/postfach.dart';
 import 'package:fuchsbau_messenger/sicherung.dart';
+import 'package:fuchsbau_messenger/status.dart';
 import 'package:fuchsbau_messenger/ton.dart';
 import 'package:fuchsbau_messenger/update.dart';
 import 'package:fuchsbau_messenger/verbindung.dart';
@@ -1016,6 +1017,38 @@ void main() {
     }
     expect(alles, isNot(contains('profilbild')));
     bericht.zeile('OK  Profilbild: bei allen Freunden, für den Spion unsichtbar');
+  });
+
+  test('Status: Freunde sehen ihn, der Spion nicht', () async {
+    final (a, b) = await zweiFreunde();
+    final c = await handy('Clara');
+    await befreunden(a, c);
+    await b.verbindung.blockieren(a.code, 'Anna');
+    await a.verbindung.blockieren(c.code, 'Clara');
+    await b.verbindung.statusSetzen(const Status(Lage.abwesend, 'GEHEIM im Kino'));
+    expect(b.verbindung.meinStatus.text, 'GEHEIM im Kino');
+    b.verbindung.freigeben(a.code);
+    // Solange A blockiert war, bekam er nichts. Jetzt schon.
+    await warte(() => a.verbindung.statusVon(b.code).lage == Lage.abwesend);
+    expect(a.verbindung.statusVon(b.code).text, 'GEHEIM im Kino');
+    expect(a.verbindung.ungelesen(b.code), 0);
+
+    // Clara ist blockiert und erfährt meinen Status nicht.
+    await a.verbindung.statusSetzen(const Status(Lage.nichtStoeren));
+    await warte(() => b.verbindung.statusVon(a.code).lage == Lage.nichtStoeren);
+    await Future<void>.delayed(const Duration(seconds: 1));
+    expect(c.verbindung.statusVon(a.code).lage, Lage.da);
+
+    // Zurückgenommen, während B nicht da ist
+    b.verbindung.stoppen();
+    await a.verbindung.statusSetzen(const Status());
+    b.verbindung.starten(b.konto, b.krypto);
+    await warte(() => b.verbindung.statusVon(a.code).lage == Lage.da);
+    final alles = spion.mitschnitt.toString();
+    for (final wort in ['GEHEIM', 'Kino', '"status"', 'abwesend']) {
+      expect(alles, isNot(contains(wort)));
+    }
+    bericht.zeile('OK  Status: bei den Freunden, für den Spion unsichtbar');
   });
 
   test('Der Server erfindet einen Kontakt: Er bekommt kein Profilbild', () async {

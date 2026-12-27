@@ -14,6 +14,7 @@ import 'gruppe_seite.dart';
 import 'kontakt_aktionen.dart';
 import 'nachricht.dart';
 import 'sicherheit_seite.dart';
+import 'status.dart';
 import 'ton.dart';
 import 'ton_anzeige.dart';
 import 'tongeraet.dart';
@@ -213,6 +214,8 @@ class _ChatSeiteState extends State<ChatSeite> {
         final kontakt = widget.verbindung.kontakt(widget.partner);
         final geprueft = kontakt?.geprueft ?? false;
         final online = (kontakt?.online ?? false) && geprueft;
+        final status = widget.verbindung.statusVon(widget.partner);
+        final farbe = online ? Farben.fuer(status.lage) : null;
         final name = _name;
         return Scaffold(
           appBar: AppBar(
@@ -222,7 +225,7 @@ class _ChatSeiteState extends State<ChatSeite> {
                 Profilbild(
                   name: name,
                   bild: widget.verbindung.profilbild(widget.partner),
-                  online: online,
+                  punkt: farbe,
                   gruppe: gruppe != null,
                   groesse: 38,
                 ),
@@ -239,12 +242,12 @@ class _ChatSeiteState extends State<ChatSeite> {
                       Text(
                         gruppe != null
                             ? _gruppenText(gruppe)
-                            : _statusText(kontakt != null, geprueft, online),
+                            : _statusText(kontakt != null, geprueft, online, status),
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.normal,
-                          color: online ? Farben.minze : Farben.leise,
+                          color: farbe ?? Farben.leise,
                         ),
                       ),
                     ],
@@ -321,11 +324,18 @@ class _ChatSeiteState extends State<ChatSeite> {
     return dabei.length > 1 ? dabei.join(', ') : 'Noch ist niemand beigetreten';
   }
 
-  String _statusText(bool istKontakt, bool geprueft, bool online) {
+  String _statusText(
+    bool istKontakt,
+    bool geprueft,
+    bool online,
+    Status status,
+  ) {
     if (!widget.verbindung.verbunden) return 'Keine Verbindung zum Server';
     if (!istKontakt) return 'Ihr seid nicht mehr verbunden';
     if (!geprueft) return 'ACHTUNG: Schlüssel passt nicht zum Code!';
-    return online ? 'online' : 'offline, bekommt Nachrichten später';
+    return online || status.text.isNotEmpty
+        ? status.zeile(online: online)
+        : 'offline, bekommt Nachrichten später';
   }
 
   Widget _liste(List<Nachricht> nachrichten, bool obenauf) {

@@ -13,6 +13,7 @@ import 'sicherung.dart';
 import 'speicher.dart';
 import 'sperre.dart';
 import 'start_seite.dart';
+import 'status.dart';
 import 'verbindung.dart';
 
 void main() {
@@ -104,7 +105,8 @@ class _WeicheState extends State<Weiche> with WidgetsBindingObserver {
         anfragen: _verbindung.anfragen.length,
         einladungen: _verbindung.einladungen.length,
         vordergrund: _verbindung.imVordergrund,
-        erlaubt: _verbindung.benachrichtigungen,
+        erlaubt: _verbindung.benachrichtigungen &&
+            _verbindung.meinStatus.lage != Lage.nichtStoeren,
       );
 
   /// Android fragt beim ersten Mal, ob die App Meldungen zeigen darf.

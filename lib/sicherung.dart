@@ -40,6 +40,7 @@ class Sicherung {
   static const _teile = {
     ...{'ich', 'kontakt', 'name', 'verglichen', 'blockiert', 'gruppe'},
     ...{'frist', 'einstellung', 'profilbild', 'profilbild_an'},
+    ...{'status', 'status_an'},
   };
   static bool _dabei(String name) => _teile.contains(name.split('/').first);
 
@@ -141,10 +142,12 @@ class Sicherung {
   /// Der Anfang für den Tresor auf dem neuen Gerät.
   Map<String, Uint8List> get fuerNeuesGeraet => {
         ..._daten,
-        // Vielleicht habe ich das Profilbild inzwischen geändert. Mit „?“
-        // bekommen es alle noch einmal.
+        // Vielleicht habe ich Bild oder Status inzwischen geändert. Mit „?“
+        // bekommen sie alle noch einmal.
         for (final name in _daten.keys)
-          if (name.startsWith('profilbild_an/')) name: utf8.encode('["?","",0]'),
+          if (name.startsWith('profilbild_an/'))
+            for (final eintrag in [name, name.replaceFirst('profilbild', 'status')])
+              eintrag: utf8.encode('["?","",0]'),
         umgezogen: Uint8List.fromList([1]),
       };
 }

@@ -74,7 +74,7 @@ void main() {
   });
 
   group('Ersetzen unter Windows', () {
-    final gebaut = Directory('build/windows/x64/runner/Release');
+    final gebaut = Directory('build/windows/x64/runner/Release').absolute;
     final fehlt = File('${gebaut.path}/fuchsbau_messenger.exe').existsSync()
         ? false
         : 'Erst mit neue_version.bat eine fertige Version bauen';

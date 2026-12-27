@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'bausteine.dart';
@@ -8,9 +9,11 @@ import 'melder.dart';
 import 'modelle.dart';
 import 'neues_anzeige.dart';
 import 'profil_seite.dart';
+import 'quellcode.dart';
 import 'server_seite.dart';
 import 'sicherung_seite.dart';
 import 'sperre.dart';
+import 'status_seite.dart';
 import 'verbindung.dart';
 import 'version.dart';
 
@@ -108,6 +111,12 @@ class _EinstellungenSeiteState extends State<EinstellungenSeite>
     );
   }
 
+  Future<void> _quellcode() async {
+    if (await Quellcode.oeffnen()) return;
+    await Clipboard.setData(const ClipboardData(text: Quellcode.adresse));
+    if (mounted) _meldung('Kein Browser gefunden. Die Adresse ist kopiert.');
+  }
+
   Future<void> _neues() async {
     final alle = await neuesLaden();
     if (mounted) await neuesZeigen(context, alle);
@@ -159,6 +168,16 @@ class _EinstellungenSeiteState extends State<EinstellungenSeite>
                 onTap: () => _oeffnen(
                   ProfilSeite(konto: widget.konto, verbindung: widget.verbindung),
                 ),
+              ),
+              ListTile(
+                leading: Icon(
+                  Icons.circle,
+                  color: Farben.fuer(widget.verbindung.meinStatus.lage),
+                ),
+                title: const Text('Status'),
+                subtitle: Text(widget.verbindung.meinStatus.zeile(online: true)),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _oeffnen(StatusSeite(verbindung: widget.verbindung)),
               ),
               if (widget.verbindung.darfEinladen)
                 ListTile(
@@ -241,6 +260,13 @@ class _EinstellungenSeiteState extends State<EinstellungenSeite>
                 ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: _server,
+              ),
+              ListTile(
+                leading: const Icon(Icons.code),
+                title: const Text('Quellcode'),
+                subtitle: const Text('Sieh nach, was die App wirklich tut'),
+                trailing: const Icon(Icons.open_in_new),
+                onTap: _quellcode,
               ),
               ListTile(
                 leading: const Icon(Icons.description_outlined),

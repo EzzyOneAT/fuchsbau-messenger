@@ -1,3 +1,9 @@
+# 0.10.9
+Neu
+- Status: Online, abwesend oder nicht stören, dazu ein eigener Text. Einstellen kannst du ihn in den Einstellungen. Deine Kontakte sehen ihn neben deinem Namen, der Server nicht.
+- Bei „nicht stören“ meldet die App keine neuen Nachrichten.
+- Der Quellcode ist öffentlich. Den Link findest du in den Einstellungen.
+
 # 0.10.8
 Neu
 - Foto aufnehmen: Das Kamera-Zeichen im Chat macht ein Foto und verschickt es. Es landet nicht in deiner Galerie.

@@ -25,7 +25,7 @@ if not exist "%~dp0..\fuchsbau_schluessel" mkdir "%~dp0..\fuchsbau_schluessel"
 echo Server: %ZIEL%   Adresse: %ADRESSE%
 echo (Zum Aendern die Datei fuchsbau_schluessel\server.txt loeschen.)
 echo.
-"%SystemRoot%\System32\tar.exe" -cf "%PAKET%" messenger_server.py requirements.txt einrichten.sh entfernen.sh updates
+"%SystemRoot%\System32\tar.exe" -cf "%PAKET%" messenger_server.py requirements.txt einrichten.sh entfernen.sh sichern.sh updates
 if errorlevel 1 goto fehler
 echo Hochladen ... (fragt nach dem Passwort, wenn du keinen SSH-Schluessel hast)
 scp "%PAKET%" "%ZIEL%:fuchsbau-chat.tar"

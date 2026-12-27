@@ -10,6 +10,7 @@ import 'package:fuchsbau_messenger/bild_saeubern.dart';
 import 'package:fuchsbau_messenger/krypto/krypto.dart';
 import 'package:fuchsbau_messenger/postfach.dart';
 import 'package:fuchsbau_messenger/profilbilder.dart';
+import 'package:fuchsbau_messenger/verteiler.dart';
 import 'package:libsignal/libsignal.dart';
 
 import 'krypto_hilfe.dart';
@@ -66,7 +67,7 @@ void main() {
     expect(s.bytes, bild); // nichts mehr zu säubern
     expect(enthaelt(bild, utf8.encode('Exif')), isFalse);
     await pa.profilbilder.setzen(bild, [b.code]);
-    final u = (await pa.profilbildSchicken(b.code)).single;
+    final u = (await pa.verteilen(pa.profilbilder, b.code)).single;
     expect(u.inhalt.length, lessThan(16000)); // Grenze am Server
     bericht.zeile('OK  Größtes Profilbild: ${bild.length} Bytes, '
         'verschlüsselt ${u.inhalt.length} von 16000 Zeichen');
@@ -76,26 +77,26 @@ void main() {
     final eins = rauschen(1), zwei = rauschen(2);
     expect(pa.profilbilder.faellig(b.code), isFalse);
     await pa.profilbilder.setzen(eins, [b.code]);
-    expect(await zustellen(pb, a, (await pa.profilbildSchicken(b.code)).single),
+    expect(await zustellen(pb, a, (await pa.verteilen(pa.profilbilder, b.code)).single),
         Eingang.profilbild);
     expect(pb.profilbilder.von(a.code), eins);
     expect(pb.chat(a.code), isEmpty); // im Chat steht davon nichts
     // Nicht noch einmal, bevor eine Antwort da sein kann.
-    expect(await pa.profilbildSchicken(b.code), isEmpty);
+    expect(await pa.verteilen(pa.profilbilder, b.code), isEmpty);
     await bestaetigen();
     jetzt = jetzt.add(const Duration(days: 40));
     expect(pa.profilbilder.faellig(b.code), isFalse);
 
     await pa.profilbilder.setzen(zwei, [b.code]);
-    await zustellen(pb, a, (await pa.profilbildSchicken(b.code)).single);
+    await zustellen(pb, a, (await pa.verteilen(pa.profilbilder, b.code)).single);
     expect(pb.profilbilder.von(a.code), zwei);
     // Zurück zum alten, noch vor der Bestätigung für das neue.
     await pa.profilbilder.setzen(eins, [b.code]);
-    await zustellen(pb, a, (await pa.profilbildSchicken(b.code)).single);
+    await zustellen(pb, a, (await pa.verteilen(pa.profilbilder, b.code)).single);
     expect(pb.profilbilder.von(a.code), eins);
 
     await pa.profilbilder.setzen(null, []);
-    await zustellen(pb, a, (await pa.profilbildSchicken(b.code)).single);
+    await zustellen(pb, a, (await pa.verteilen(pa.profilbilder, b.code)).single);
     expect(pb.profilbilder.von(a.code), isNull);
     await bestaetigen();
     expect(pa.profilbilder.faellig(b.code), isFalse);
@@ -103,7 +104,7 @@ void main() {
 
   test('Verloren gegangen: nach 24 Stunden noch einmal', () async {
     await pa.profilbilder.setzen(rauschen(1), [b.code]);
-    await pa.profilbildSchicken(b.code); // kommt nie an
+    await pa.verteilen(pa.profilbilder, b.code); // kommt nie an
     jetzt = jetzt.add(const Duration(hours: 23, minutes: 59));
     expect(pa.profilbilder.faellig(b.code), isFalse);
     jetzt = jetzt.add(const Duration(minutes: 2));
@@ -111,7 +112,7 @@ void main() {
     expect(pa.ausgang, isEmpty);
     // Auch nach einem Neustart der App.
     pa = Postfach(a.krypto, uhr: () => jetzt);
-    expect(await pa.profilbildSchicken(b.code), hasLength(1));
+    expect(await pa.verteilen(pa.profilbilder, b.code), hasLength(1));
     // Verstellte Uhr: lieber einmal zu viel als nie mehr.
     jetzt = jetzt.subtract(const Duration(days: 100));
     expect(pa.profilbilder.faellig(b.code), isTrue);
@@ -119,7 +120,7 @@ void main() {
 
   test('Nur wen ich selbst bestätigt habe, bekommt mein Bild', () async {
     await pa.profilbilder.setzen(rauschen(1), []);
-    expect(await pa.profilbildSchicken(b.code), isEmpty);
+    expect(await pa.verteilen(pa.profilbilder, b.code), isEmpty);
     // Eine Bestätigung, um die niemand gebeten hat, ändert daran nichts.
     await roh({'art': 'neustart'}); // damit B antworten kann
     await bestaetigen();
@@ -132,17 +133,17 @@ void main() {
 
   test('Kontakt entfernt: Bild und Erlaubnis sind weg', () async {
     await pa.profilbilder.setzen(rauschen(1), [b.code]);
-    await zustellen(pb, a, (await pa.profilbildSchicken(b.code)).single);
+    await zustellen(pb, a, (await pa.verteilen(pa.profilbilder, b.code)).single);
     await pb.kontaktVergessen(a.code);
     expect(pb.profilbilder.von(a.code), isNull);
     await pa.kontaktVergessen(b.code);
     expect(a.tresor.namen('profilbild_an/'), isEmpty);
-    expect(pa.profilbilder.von(Profilbilder.ich), isNotNull);
+    expect(pa.profilbilder.von(Verteiler.ich), isNotNull);
   });
 
   test('Fälschungen ändern nichts', () async {
     final echt = rauschen(1);
-    await roh(Profilbilder.sendung(echt));
+    await roh(pa.profilbilder.sendung(echt));
     final foto = File('assets/bilder/hintergrund_handy.png').readAsBytesSync();
     final falsche = <String, Object?>{
       'kein Bild': base64Encode(utf8.encode('<script>')),
@@ -163,15 +164,15 @@ void main() {
       expect(pb.profilbilder.von(a.code), echt, reason: was);
     }
     // Fremde und Umwege über eine Gruppe
-    expect(await roh(Profilbilder.sendung(rauschen(2)), istKontakt: false),
+    expect(await roh(pa.profilbilder.sendung(rauschen(2)), istKontakt: false),
         Eingang.unerlaubt);
     expect(
-      await roh({...Profilbilder.sendung(rauschen(2)), 'gruppe': 'Gruppe_AAAA-0001'}),
+      await roh({...pa.profilbilder.sendung(rauschen(2)), 'gruppe': 'Gruppe_AAAA-0001'}),
       Eingang.unerlaubt,
     );
     // Niemand kann sich als „ich“ ausgeben oder ein anderes Bild überschreiben.
-    await roh({...Profilbilder.sendung(rauschen(2)), 'von': 'ich', 'code': 'ich'});
-    expect(pb.profilbilder.von(Profilbilder.ich), isNull);
+    await roh({...pa.profilbilder.sendung(rauschen(2)), 'von': 'ich', 'code': 'ich'});
+    expect(pb.profilbilder.von(Verteiler.ich), isNull);
     expect(b.tresor.namen('profilbild/'), ['profilbild/${a.code}']);
     bericht.zeile('OK  ${falsche.length} gefälschte Profilbilder abgelehnt');
   });

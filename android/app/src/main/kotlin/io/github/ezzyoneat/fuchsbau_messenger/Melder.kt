@@ -7,6 +7,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -62,6 +63,7 @@ object Melder {
                         dienstAusblenden(app)
                         antwort.success(null)
                     }
+                    "quellcode" -> antwort.success(browser(aufruf.arguments as String))
                     else -> antwort.notImplemented()
                 }
             }
@@ -157,6 +159,17 @@ object Melder {
                 .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
                 .putExtra(Settings.EXTRA_CHANNEL_ID, KANAL_DIENST),
         )
+    }
+
+    /** Oeffnet eine Webseite ausserhalb der App. false: Es gibt keinen Browser. */
+    private fun browser(adresse: String): Boolean = try {
+        fenster?.startActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse(adresse))
+                .addCategory(Intent.CATEGORY_BROWSABLE),
+        )
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
     }
 
     // --- Meldungen ------------------------------------------------------

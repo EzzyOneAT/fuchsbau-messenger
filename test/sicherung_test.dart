@@ -8,7 +8,7 @@ import 'package:fuchsbau_messenger/krypto/krypto.dart';
 import 'package:fuchsbau_messenger/krypto/tresor.dart';
 import 'package:fuchsbau_messenger/modelle.dart';
 import 'package:fuchsbau_messenger/postfach.dart';
-import 'package:fuchsbau_messenger/profilbilder.dart';
+import 'package:fuchsbau_messenger/verteiler.dart';
 import 'package:fuchsbau_messenger/sicherung.dart';
 import 'package:libsignal/libsignal.dart';
 
@@ -47,7 +47,10 @@ void main() {
 
     final daten = zurueck.fuerNeuesGeraet;
     final arten = {for (final name in daten.keys) name.split('/').first};
-    expect(arten, {'ich', 'kontakt', 'verglichen', 'profilbild_an', 'umzug'});
+    expect(arten, {
+      ...{'ich', 'kontakt', 'verglichen', 'umzug'},
+      ...{'profilbild_an', 'status_an'},
+    });
     for (final wert in daten.values) {
       expect(enthaelt(wert, utf8.encode('GEHEIM')), isFalse);
     }
@@ -58,7 +61,8 @@ void main() {
     expect(await neu.hatSitzung(b.code), isFalse);
     // Das eigene Bild bekommen alle noch einmal, auch wenn es keins mehr gibt.
     expect(Postfach(neu).profilbilder.faellig(b.code), isTrue);
-    expect(Postfach(neu).profilbilder.von(Profilbilder.ich), isNull);
+    expect(Postfach(neu).profilbilder.von(Verteiler.ich), isNull);
+    expect(Postfach(neu).status.faellig(b.code), isTrue);
   });
 
   test('Ohne das Passwort erfährt man nichts, und jede Änderung fällt auf', () {

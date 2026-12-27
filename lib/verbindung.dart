@@ -18,10 +18,11 @@ import 'link.dart';
 import 'modelle.dart';
 import 'nachricht.dart';
 import 'postfach.dart';
-import 'profilbilder.dart';
 import 'sicherung.dart';
+import 'status.dart';
 import 'uebertragung.dart';
 import 'updater.dart';
+import 'verteiler.dart';
 
 /// Hält die Verbindung zum Server und merkt sich Kontakte und Chats.
 ///
@@ -495,7 +496,7 @@ class Verbindung extends ChangeNotifier {
       }
     }
     await _nachUmzug(krypto.tresor);
-    _profilbildVerteilen();
+    _verteilen();
   }
 
   /// Auf einem neuen Gerät gibt es noch keine Sitzungen. Die anderen würden
@@ -546,10 +547,13 @@ class Verbindung extends ChangeNotifier {
           await pflege.abgleichen();
         case Eingang.gruppenBitte:
           pflege.gebeten(von, chat);
-        case Eingang.profilbild:
+        case Eingang.profilbild || Eingang.status:
           // Damit er weiß, dass er es nicht noch einmal schicken muss.
-          unawaited(_still(von, (postfach) => postfach.stillSchicken(
-              von, von, postfach.profilbilder.bestaetigung(von))));
+          final was = eingang == Eingang.status
+              ? postfach.status
+              : postfach.profilbilder;
+          unawaited(_still(von, (postfach) =>
+              postfach.stillSchicken(von, von, was.bestaetigung(von))));
         case Eingang.lesebestaetigung ||
               Eingang.schonDa ||
               Eingang.unerlaubt ||
@@ -761,23 +765,41 @@ class Verbindung extends ChangeNotifier {
 
   /// Das Profilbild von mir oder einem Kontakt, oder null.
   Uint8List? profilbild(String code) =>
-      _postfach?.profilbilder.von(binIch(code) ? Profilbilder.ich : code);
+      _postfach?.profilbilder.von(binIch(code) ? Verteiler.ich : code);
+
+  Status statusVon(String code) =>
+      _postfach?.status.lesen(code) ?? const Status();
+
+  Status get meinStatus => statusVon(Verteiler.ich);
 
   /// null entfernt mein Bild, auch bei allen Kontakten.
-  Future<void> profilbildSetzen(Uint8List? bild) async {
-    await _postfach?.profilbilder.setzen(bild, [
+  Future<void> profilbildSetzen(Uint8List? bild) =>
+      _teilen((postfach) => postfach.profilbilder, bild);
+
+  Future<void> statusSetzen(Status neu) =>
+      _teilen((postfach) => postfach.status, Statusliste.packen(neu));
+
+  Future<void> _teilen(
+    Verteiler Function(Postfach postfach) was,
+    Uint8List? wert,
+  ) async {
+    final postfach = _postfach;
+    if (postfach == null) return;
+    await was(postfach).setzen(wert, [
       for (final k in kontakte)
         if (k.geprueft) k.code,
     ]);
-    _profilbildVerteilen();
+    _verteilen();
     notifyListeners();
   }
 
-  /// Schickt mein Bild an alle Kontakte, die es noch nicht haben.
-  void _profilbildVerteilen() {
+  /// Schickt Bild und Status an alle Kontakte, die sie noch nicht haben.
+  void _verteilen() {
     for (final k in kontakte) {
-      if (k.geprueft && (_postfach?.profilbilder.faellig(k.code) ?? false)) {
-        unawaited(_still(k.code, (postfach) => postfach.profilbildSchicken(k.code)));
+      if (!k.geprueft) continue;
+      for (final was in _postfach?.geteilt ?? const <Verteiler>[]) {
+        if (!was.faellig(k.code)) continue;
+        unawaited(_still(k.code, (postfach) => postfach.verteilen(was, k.code)));
       }
     }
   }
@@ -883,7 +905,8 @@ class Verbindung extends ChangeNotifier {
     return _senden({'typ': 'blockieren', 'code': code, 'an': false});
   }
 
-  // Wen ich selbst anfrage oder annehme, der darf auch mein Profilbild sehen.
+  // Wen ich selbst anfrage oder annehme, der darf auch mein Profilbild
+  // und meinen Status sehen.
 
   bool anfrageSenden(String code) {
     unawaited(_postfach?.profilbilder.erlauben(code));

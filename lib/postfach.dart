@@ -11,6 +11,8 @@ import 'krypto/tresor.dart';
 import 'link.dart';
 import 'nachricht.dart';
 import 'profilbilder.dart';
+import 'status.dart';
+import 'verteiler.dart';
 import 'ton.dart';
 
 /// Eine fertig verschlüsselte Sendung. Sie bleibt im Tresor, bis der Server
@@ -69,6 +71,7 @@ enum Eingang {
   gruppe, // neue Mitgliederliste
   gruppenBitte, // jemand braucht meine Mitgliederliste
   profilbild, // Der Absender hat ein neues Profilbild (oder keins mehr).
+  status, // Der Absender hat einen neuen Status.
   unerlaubt, // Der Absender darf dort nicht schreiben.
   sonstiges,
 }
@@ -106,6 +109,10 @@ class Postfach {
   final Dateien dateien;
   final Gruppen gruppen;
   late final profilbilder = Profilbilder(_tresor, () => _jetzt);
+  late final status = Statusliste(_tresor, () => _jetzt);
+
+  /// Alles, was die Kontakte von mir haben sollen.
+  late final List<Verteiler> geteilt = [profilbilder, status];
   final Tresor _tresor;
   final DateTime Function() _uhr;
 
@@ -316,10 +323,12 @@ class Postfach {
 
   /// Leere Sendung, die nur eine neue Sitzung beginnt. Nötig, wenn der
   /// andere noch eine alte Sitzung benutzt, die wir nicht mehr haben.
-  /// Nebenbei erfährt er, welches Profilbild wir von ihm haben. Nach einem
-  /// Umzug ist es vielleicht veraltet, und er schickt es neu.
-  Future<List<Umschlag>> neustart(String an) =>
-      stillSchicken(an, an, profilbilder.bestaetigung(an));
+  /// Nebenbei erfährt er, welches Profilbild und welchen Status wir von ihm
+  /// haben. Nach einem Umzug ist es vielleicht veraltet, und er schickt es neu.
+  Future<List<Umschlag>> neustart(String an) => stillSchicken(an, an, {
+        ...profilbilder.bestaetigung(an),
+        'status': status.summe(an),
+      });
 
   /// Etwas, das in keinem Chat erscheint, zum Beispiel eine Mitgliederliste.
   Future<List<Umschlag>> stillSchicken(
@@ -329,17 +338,18 @@ class Postfach {
   ) =>
       _verschicken(chat, [an], _neueId(), inhalt, _jetzt.add(Frist.laengste));
 
-  /// Schickt mein Profilbild an einen Kontakt, wenn er es noch nicht hat.
-  Future<List<Umschlag>> profilbildSchicken(String an) async {
-    if (!profilbilder.faellig(an)) return const [];
-    final bild = profilbilder.von(Profilbilder.ich);
+  /// Schickt mein Profilbild oder meinen Status an einen Kontakt, wenn er es
+  /// noch nicht hat.
+  Future<List<Umschlag>> verteilen(Verteiler was, String an) async {
+    if (!was.faellig(an)) return const [];
+    final wert = was.von(Verteiler.ich);
     return _verschicken(
       an,
       [an],
       _neueId(),
-      Profilbilder.sendung(bild),
+      was.sendung(wert),
       _jetzt.add(Frist.laengste),
-      mitspeichern: () => profilbilder.geschickt(an, bild),
+      mitspeichern: () => was.geschickt(an, wert),
     );
   }
 
@@ -489,7 +499,16 @@ class Postfach {
           profilbilder.empfangen(von, inhalt);
           return (Eingang.profilbild, null, chat);
         case 'profilbild_ok' when chat == von:
-          profilbilder.bestaetigt(von, inhalt);
+          profilbilder.bestaetigt(von, inhalt['summe'] as String);
+          if (inhalt['status'] case final String summe) {
+            status.bestaetigt(von, summe);
+          }
+          return (Eingang.sonstiges, null, chat);
+        case 'status' when chat == von:
+          status.empfangen(von, inhalt);
+          return (Eingang.status, null, chat);
+        case 'status_ok' when chat == von:
+          status.bestaetigt(von, inhalt['summe'] as String);
           return (Eingang.sonstiges, null, chat);
         default:
           return (Eingang.sonstiges, null, chat);
@@ -746,7 +765,10 @@ class Postfach {
       ]);
 
   Future<void> kontaktVergessen(String code) async {
-    await _chatVergessen(code, ['name/$code', ...Profilbilder.eintraege(code)]);
+    await _chatVergessen(code, [
+      'name/$code',
+      for (final was in geteilt) ...was.eintraege(code),
+    ]);
     // In einer gemeinsamen Gruppe brauchen wir seinen Schlüssel noch.
     if (gruppen.gemeinsame(code) == null) await krypto.kontaktVergessen(code);
   }

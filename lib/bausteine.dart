@@ -39,12 +39,12 @@ Future<bool> nachfragen(
   return antwort ?? false;
 }
 
-/// Rundes Bild oder der erste Buchstabe. Mit Punkt, wenn jemand online ist.
+/// Rundes Bild oder der erste Buchstabe. Mit farbigem Punkt, wenn jemand online ist.
 /// Bei Gruppen steht statt des Buchstabens ein Symbol.
 class Profilbild extends StatelessWidget {
   final String name;
   final Uint8List? bild;
-  final bool online;
+  final Color? punkt;
   final bool gruppe;
   final double groesse;
 
@@ -52,7 +52,7 @@ class Profilbild extends StatelessWidget {
     super.key,
     required this.name,
     this.bild,
-    this.online = false,
+    this.punkt,
     this.gruppe = false,
     this.groesse = 44,
   });
@@ -101,7 +101,7 @@ class Profilbild extends StatelessWidget {
                   ),
                 ),
               ),
-            if (online)
+            if (punkt != null)
               Align(
                 alignment: Alignment.bottomRight,
                 child: Container(
@@ -109,7 +109,7 @@ class Profilbild extends StatelessWidget {
                   height: groesse * 0.3,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: Farben.minze,
+                    color: punkt,
                     border: Border.all(color: Farben.hintergrund, width: 2),
                   ),
                 ),

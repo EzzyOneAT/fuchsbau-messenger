@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'status.dart';
+
 /// Alle eigenen Farben an einem Ort. Änderst du hier etwas,
 /// ändert es sich in der ganzen App.
 class Farben {
@@ -11,8 +13,15 @@ class Farben {
   static const fremdeBlase = Color(0xFF14302E); // dunkles Grün
   static const fuchs = Color(0xFFFF8A3D); // helles Orange zum Hervorheben
   static const minze = Color(0xFF7FE3B5); // „alles gut“: online, sicher
+  static const gelb = Color(0xFFFFC94D); // abwesend
   static const warnung = Color(0xFFFF6B6B);
   static const leise = Color(0xFFA9BCC0); // Nebensächliches
+
+  static Color fuer(Lage lage) => switch (lage) {
+        Lage.da => minze,
+        Lage.abwesend => gelb,
+        Lage.nichtStoeren => warnung,
+      };
 }
 
 /// Das Aussehen der ganzen App.

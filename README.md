@@ -63,6 +63,38 @@ Im Protokoll steht nicht, wer wann online war.
   anderen zum Chef
 - Restlos entfernen: `sudo bash /opt/fuchsbau-chat/entfernen.sh`
 
+### Server sichern
+
+`sichern.bat` starten. Die Datei liegt danach in
+`fuchsbau_schluessel\server_sicherungen`. Sie enthält Konten, Kontakte, Gruppen
+und den TLS-Schlüssel, aber KEINE Nachrichten und Bilder. Sie ist nicht
+verschlüsselt: Wer sie hat, kann sich als der Server ausgeben.
+
+Sinnvoll nach jedem Schwung neuer Leute. Wer nach der letzten Sicherung
+dazugekommen ist, muss sich nach dem Zurückholen neu anmelden.
+
+### Server zurückholen
+
+1. Neuen Server mieten und die Adresse (DuckDNS) auf ihn zeigen lassen.
+2. `fuchsbau_schluessel\server.txt` löschen, `hochladen.bat` starten und den
+   neuen Server angeben. Die Einladung am Ende nicht benutzen.
+3. Die neueste Sicherung hinaufkopieren (am PC, im Ordner mit den Sicherungen):
+
+       scp chat-server-DATUM.tar.gz BENUTZER@SERVER:sicherung.tar.gz
+
+4. Am Server der Reihe nach:
+
+       sudo systemctl stop fuchsbau-chat
+       sudo rm -rf /var/lib/fuchsbau-chat/messenger.db /var/lib/fuchsbau-chat/tls
+       sudo tar -xzf sicherung.tar.gz -C /var/lib/fuchsbau-chat
+       sudo chown -R fuchsbau-chat:fuchsbau-chat /var/lib/fuchsbau-chat
+       sudo systemctl start fuchsbau-chat
+       systemctl status fuchsbau-chat
+       rm sicherung.tar.gz
+
+Der Server-Code ist danach derselbe. Die Apps verbinden sich von selbst wieder,
+wenn die Adresse gleich geblieben ist.
+
 Grenzen: Wer den Server übernimmt, sieht Namen, Codes und wer mit wem schreibt,
 aber keine Inhalte. Geht `/var/lib/fuchsbau-chat/tls` verloren, bekommt der
 Server einen neuen Code.
@@ -129,6 +161,16 @@ aber verschlüsselt.
   sehen es nur die eigenen Kontakte.
 
 Der Server sieht: dass etwas Kleines an alle Kontakte geht.
+
+## Status
+
+Einstellungen → Status: online, abwesend oder nicht stören, dazu ein Text mit
+höchstens 60 Zeichen. Er reist wie das Profilbild verschlüsselt zu den
+Kontakten und bleibt, bis man ihn ändert. Bei „nicht stören“ meldet die eigene
+App keine neuen Nachrichten.
+
+Der Server sieht: dass etwas Kleines an alle Kontakte geht. Ob jemand verbunden
+ist, weiß er immer.
 
 ## Namen ändern
 

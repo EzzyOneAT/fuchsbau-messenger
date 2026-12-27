@@ -31,6 +31,8 @@ import 'package:fuchsbau_messenger/server_seite.dart';
 import 'package:fuchsbau_messenger/sicherung_seite.dart';
 import 'package:fuchsbau_messenger/sperre.dart';
 import 'package:fuchsbau_messenger/start_seite.dart';
+import 'package:fuchsbau_messenger/status.dart';
+import 'package:fuchsbau_messenger/status_seite.dart';
 import 'package:fuchsbau_messenger/ton.dart';
 import 'package:fuchsbau_messenger/update.dart';
 import 'package:fuchsbau_messenger/verbindung.dart';
@@ -171,6 +173,10 @@ void _tests() {
               neuesLesen(File('assets/neues.txt').readAsStringSync()).first.version,
             ),
           'profilbild/$anna': _verlauf(120),
+          'status/ich': Statusliste.packen(
+              const Status(Lage.nichtStoeren, 'Prüfung bis 15 Uhr'))!,
+          'status/$anna':
+              Statusliste.packen(const Status(Lage.abwesend, 'Bin im Kino 🍿'))!,
           'gruppe/$bau': alsBytes(gruppe(bau, 'Fuchsbau-Runde', ich).zuJson()),
           'gruppe/Gruppe_Skiurlaub':
               alsBytes(gruppe('Gruppe_Skiurlaub', 'Skiurlaub', anna).zuJson()),
@@ -336,6 +342,7 @@ void _tests() {
         ),
     'profil': (v) => ProfilSeite(konto: konto, verbindung: v),
     'profil_neu': (v) => ProfilSeite(konto: konto, verbindung: v),
+    'status': (v) => StatusSeite(verbindung: v),
     'sichern': (v) => SicherungSeite(verbindung: v),
     'sichern_passwort': (v) => SicherungSeite(verbindung: v),
     'zurueckholen': (_) => WiederherstellenSeite(onHolen: (_, _) async {}),

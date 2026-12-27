@@ -24,6 +24,7 @@ Befehle:
   messenger_server.py --chef ADRESSE         zeigt sie, solange es keinen gibt
   messenger_server.py --chef ADRESSE neu     macht jemand anderen zum Chef
   messenger_server.py --einladung ADRESSE    eine gewoehnliche Einladung
+  messenger_server.py --sichern > DATEI      Konten und TLS-Schluessel als tar.gz
 """
 
 import asyncio
@@ -39,8 +40,11 @@ import socket
 import sqlite3
 import ssl
 import sys
+import tarfile
+import tempfile
 import time
 from collections import Counter, defaultdict, deque
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -62,6 +66,7 @@ DATEI_ORDNER = Path(os.environ.get(
 UPDATE_ORDNER = Path(os.environ.get(
     "FUCHSBAU_UPDATES", Path(__file__).with_name("updates")))
 TLS_ORDNER = Path(os.environ.get("FUCHSBAU_TLS", Path(__file__).with_name("tls")))
+TLS_DATEIEN = "schluessel.pem", "zertifikat.pem"
 MAX_NAME = 20
 MAX_INHALT = 16_000     # Laenge einer verschluesselten Nachricht (Base64)
 MAX_PAKET = 64 * 1024   # groesstes Paket (Schluessel sind lang)
@@ -291,15 +296,16 @@ def tls_erzeugen(ordner):
         serialization.PrivateFormat.PKCS8,
         serialization.NoEncryption())
     # 0o600: Unter Linux darf nur der eigene Benutzer die Datei lesen.
-    datei = os.open(ordner / "schluessel.pem", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    schluessel_datei, zertifikat_datei = (ordner / name for name in TLS_DATEIEN)
+    datei = os.open(schluessel_datei, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(datei, "wb") as f:
         f.write(geheim)
-    (ordner / "zertifikat.pem").write_bytes(zertifikat.public_bytes(serialization.Encoding.PEM))
+    zertifikat_datei.write_bytes(zertifikat.public_bytes(serialization.Encoding.PEM))
 
 
 def tls_laden(ordner=TLS_ORDNER):
     """Gibt die TLS-Einstellungen und den Server-Code zurueck."""
-    schluessel, zertifikat = ordner / "schluessel.pem", ordner / "zertifikat.pem"
+    schluessel, zertifikat = (ordner / name for name in TLS_DATEIEN)
     if not schluessel.exists() and not zertifikat.exists():
         tls_erzeugen(ordner)
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -1171,6 +1177,33 @@ def befehl(art, adresse="127.0.0.1", zusatz=""):
     einladung_zeigen(adresse, server_code, einladung_erzeugen(chef))
 
 
+def sichern():
+    """Schreibt Konten, Kontakte, Gruppen und den TLS-Schluessel als tar.gz in
+    die Standardausgabe. Der Server darf dabei weiterlaufen.
+
+    Nachrichten und Bilder kommen NICHT mit, denn die sollen sich ja loeschen.
+    Auch die Einmal-Schluessel nicht: Davon waeren einige schon verbraucht. Die
+    Apps schicken beim naechsten Verbinden von selbst neue."""
+    if sys.stdout.isatty():
+        raise SystemExit("Bitte in eine Datei umleiten: --sichern > sicherung.tar.gz")
+    with tempfile.TemporaryDirectory() as ordner:
+        kopie = Path(ordner) / "messenger.db"
+        ziel = sqlite3.connect(kopie)
+        with closing(sqlite3.connect(DATENBANK)) as quelle:
+            quelle.backup(ziel)
+        with ziel:
+            for tabelle in ("briefe", "anhaenge", "abholer", "schluessel", "einladungen"):
+                ziel.execute(f"DELETE FROM {tabelle}")
+        ziel.execute("VACUUM")  # damit auch in der Datei nichts davon stehen bleibt
+        anzahl = ziel.execute("SELECT COUNT(*) FROM konten").fetchone()[0]
+        ziel.close()
+        with tarfile.open(fileobj=sys.stdout.buffer, mode="w:gz") as archiv:
+            archiv.add(kopie, "messenger.db")
+            for name in TLS_DATEIEN:
+                archiv.add(TLS_ORDNER / name, f"tls/{name}")
+    print(f"Gesichert: {anzahl} Konten", file=sys.stderr)
+
+
 def start_anzeigen(server_code):
     adressen = eigene_adressen()
     print("Fuchsbau Messenger - Server laeuft (TLS 1.3)\n")
@@ -1208,6 +1241,8 @@ if __name__ == "__main__":
     try:
         if sys.argv[1:2] in (["--chef"], ["--einladung"]):
             befehl(*sys.argv[1:4])
+        elif sys.argv[1:] == ["--sichern"]:
+            sichern()
         else:
             asyncio.run(main())
     except KeyboardInterrupt:

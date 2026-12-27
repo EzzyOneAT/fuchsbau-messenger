@@ -39,7 +39,7 @@ if ! python3 -m venv --help >/dev/null 2>&1 || ! python3 -c "import ensurepip" 2
     apt-get install -y -qq python3-venv >/dev/null
 fi
 install -m 644 messenger_server.py requirements.txt "$PROGRAMM"
-install -m 755 entfernen.sh "$PROGRAMM"
+install -m 755 entfernen.sh sichern.sh "$PROGRAMM"
 [ -x "$PROGRAMM/venv/bin/pip" ] || python3 -m venv "$PROGRAMM/venv"
 "$PROGRAMM/venv/bin/pip" install -q --disable-pip-version-check -r requirements.txt
 chmod -R go-w "$PROGRAMM/venv"

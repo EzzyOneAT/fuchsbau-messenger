@@ -11,6 +11,7 @@ import 'package:fuchsbau_messenger/blockierte_seite.dart';
 import 'package:fuchsbau_messenger/chat_seite.dart';
 import 'package:fuchsbau_messenger/code.dart';
 import 'package:fuchsbau_messenger/dateien.dart';
+import 'package:fuchsbau_messenger/einstellungen_seite.dart';
 import 'package:fuchsbau_messenger/frist.dart';
 import 'package:fuchsbau_messenger/krypto/krypto.dart';
 import 'package:fuchsbau_messenger/krypto/tresor.dart';
@@ -25,6 +26,7 @@ import 'package:fuchsbau_messenger/sicherung.dart';
 import 'package:fuchsbau_messenger/sicherung_seite.dart';
 import 'package:fuchsbau_messenger/sperre.dart';
 import 'package:fuchsbau_messenger/start_seite.dart';
+import 'package:fuchsbau_messenger/status.dart';
 import 'package:fuchsbau_messenger/ton.dart';
 import 'package:fuchsbau_messenger/update.dart';
 import 'package:fuchsbau_messenger/update_leiste.dart';
@@ -49,7 +51,7 @@ class _MitServer extends Verbindung {
 class _MitKontakt extends Verbindung {
   @override
   Kontakt? kontakt(String code) =>
-      Kontakt(code: code, name: 'Anna', geprueft: true);
+      Kontakt(code: code, name: 'Anna', online: true, geprueft: true);
 }
 
 void main() {
@@ -313,6 +315,50 @@ void _tests() {
     await tippen('Fuchs', 'keine Verbindung');
     v.antwortet = true;
     await tippen(' Fuchs ', 'Du heißt jetzt Fuchs.');
+    await aufhoeren(tester, v);
+  });
+
+  testWidgets('Status einstellen und im Chat sehen', (tester) async {
+    final krypto = (await tester.runAsync(() => Krypto.neu(Tresor.imSpeicher({
+          'status/$partner':
+              Statusliste.packen(const Status(Lage.nichtStoeren, 'Prüfung'))!,
+        }))))!;
+    final konto = testKonto(krypto);
+    final v = _MitKontakt()..starten(konto, krypto);
+    await tester.pumpWidget(MaterialApp(
+      home: EinstellungenSeite(
+        konto: konto,
+        verbindung: v,
+        onKontoGeaendert: (_) async {},
+        onAbmelden: () async {},
+      ),
+    ));
+    expect(find.text('online'), findsOneWidget);
+    await tester.tap(find.text('Status'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('abwesend'));
+    await tester.enterText(find.byType(TextField), 'Im Kino');
+    await tester.pump();
+    await tester.ensureVisible(find.text('Speichern'));
+    await tester.tap(find.text('Speichern'));
+    await warten(tester);
+    await tester.pumpAndSettle();
+    expect(find.text('abwesend · Im Kino'), findsOneWidget);
+    expect(v.meinStatus.lage, Lage.abwesend);
+
+    // Ohne Browser wird die Adresse kopiert.
+    await tester.scrollUntilVisible(find.text('Quellcode'), 100);
+    await tester.tap(find.text('Quellcode'));
+    await warten(tester);
+    expect(find.textContaining('Adresse ist kopiert'), findsOneWidget);
+
+    await tester.pumpWidget(
+      MaterialApp(home: ChatSeite(verbindung: v, partner: partner)),
+    );
+    v.verbunden = true;
+    await v.fristSetzen(partner, Frist.stunden24);
+    await warten(tester);
+    expect(find.text('nicht stören · Prüfung'), findsOneWidget);
     await aufhoeren(tester, v);
   });
 

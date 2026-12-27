@@ -1,6 +1,7 @@
 #include "flutter_window.h"
 
 #include <flutter/standard_method_codec.h>
+#include <shellapi.h>
 
 #include <optional>
 
@@ -47,6 +48,12 @@ bool FlutterWindow::OnCreate() {
     } else if (was == "hintergrund") {
       // Windows trennt laufende Programme nicht vom Netz. Nichts zu tun.
       antwort->Success(flutter::EncodableValue(true));
+    } else if (was == "quellcode") {
+      // ShellExecute meldet Erfolg mit einer Zahl ueber 32.
+      const auto& adresse = std::get<std::string>(*aufruf.arguments());
+      const auto ok = reinterpret_cast<INT_PTR>(::ShellExecuteA(
+          nullptr, "open", adresse.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
+      antwort->Success(flutter::EncodableValue(ok > 32));
     } else {
       antwort->NotImplemented();
     }

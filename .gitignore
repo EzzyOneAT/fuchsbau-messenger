@@ -65,6 +65,7 @@ key.properties
 .env.*
 # Server-Daten und Backups
 *.tar.gz
+server_sicherungen/
 *.zip
 # Python-Zwischendateien
 __pycache__/

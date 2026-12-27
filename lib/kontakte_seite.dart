@@ -358,25 +358,23 @@ class _KontakteSeiteState extends State<KontakteSeite> {
 
   Widget _kontaktZeile(Verbindung v, Kontakt kontakt) {
     final ungelesen = v.ungelesen(kontakt.code);
+    final status = v.statusVon(kontakt.code);
+    final farbe = kontakt.online && kontakt.geprueft ? Farben.fuer(status.lage) : null;
     return ListTile(
       leading: Profilbild(
         name: kontakt.name,
         bild: v.profilbild(kontakt.code),
-        online: kontakt.online && kontakt.geprueft,
+        punkt: farbe,
       ),
       title: Text(kontakt.name, style: _titelStil(ungelesen)),
       subtitle: Text(
         !kontakt.geprueft
             ? 'Schlüssel passt nicht zum Code!'
-            : kontakt.online
-                ? 'online'
-                : 'offline',
+            : status.zeile(online: kontakt.online),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: TextStyle(
-          color: !kontakt.geprueft
-              ? Farben.warnung
-              : kontakt.online
-                  ? Farben.minze
-                  : Farben.leise,
+          color: kontakt.geprueft ? farbe ?? Farben.leise : Farben.warnung,
         ),
       ),
       trailing: _zahl(ungelesen),
