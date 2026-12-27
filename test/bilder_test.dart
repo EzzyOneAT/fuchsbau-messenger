@@ -102,6 +102,7 @@ void _tests() {
     bool mitTon = false,
     bool neues = false,
     bool blockiert = false,
+    bool smileys = false,
   }) async {
     final krypto = (await tester.runAsync(() {
       final jetzt = DateTime.now().toUtc();
@@ -194,7 +195,12 @@ void _tests() {
             n(2, true, 'Ja, bis ca. 22 Uhr!', 90),
             n(3, false, 'Super. Ich schick dir später den Plan für morgen, dann '
                 'können wir alles in Ruhe durchgehen.', 88),
-            n(4, true, 'Passt 👍', 12),
+            n(4, true, 'Passt :fuchs_cool: bis dann :taube_doof:', 12),
+            if (smileys) ...[
+              n(7, false, ':starr:', 2),
+              n(8, true, ':messer_blut::himbeere:', 1),
+              n(9, false, 'Kenne ich nicht: :einhorn:', 1),
+            ],
             n(5, true, 'Das hier verschwindet nach dem Lesen', 3,
                 stand: Stand.angenommen, nachLesen: true),
             n(6, true, 'Und das wartet noch', 1, stand: Stand.wartet),
@@ -319,6 +325,7 @@ void _tests() {
     'chat': (v) => ChatSeite(verbindung: v, partner: anna),
     'chat_leer': (v) => ChatSeite(verbindung: v, partner: ben),
     'chat_gruppe': (v) => ChatSeite(verbindung: v, partner: bau),
+    'smileys': (v) => ChatSeite(verbindung: v, partner: anna),
     'gruppe': (v) => GruppeSeite(verbindung: v, id: bau),
     'gruppe_neu': (v) => GruppeBearbeitenSeite(verbindung: v),
     'chat_ton': (v) => ChatSeite(verbindung: v, partner: anna),
@@ -385,6 +392,7 @@ void _tests() {
                 mitTon: name == 'chat_ton',
                 neues: name == 'neues',
                 blockiert: name == 'blockiert',
+                smileys: name == 'smileys',
               );
         if (name.contains('update')) {
           v.updater.neu = const UpdateAngaben(12, '0.10.2', 'Schönere Farben', {});
@@ -414,6 +422,11 @@ void _tests() {
           await tester.longPress(find.text('Ben'));
           await tester.pump();
           expect(find.text('Kontakt löschen'), findsOneWidget);
+        }
+        if (name == 'smileys') {
+          await tester.pump();
+          await tester.tap(find.byTooltip('Smileys'));
+          await tester.pump();
         }
         if (name == 'sichern_passwort') {
           const kanal = MethodChannel('fuchsbau/sperre');

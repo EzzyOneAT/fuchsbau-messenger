@@ -24,6 +24,8 @@ import 'package:fuchsbau_messenger/profil_seite.dart';
 import 'package:fuchsbau_messenger/scanner.dart';
 import 'package:fuchsbau_messenger/sicherung.dart';
 import 'package:fuchsbau_messenger/sicherung_seite.dart';
+import 'package:fuchsbau_messenger/smiley_auswahl.dart';
+import 'package:fuchsbau_messenger/smiley_text.dart';
 import 'package:fuchsbau_messenger/sperre.dart';
 import 'package:fuchsbau_messenger/start_seite.dart';
 import 'package:fuchsbau_messenger/status.dart';
@@ -49,6 +51,14 @@ class _MitServer extends Verbindung {
 
 /// Hat einen Kontakt, dessen Schlüssel geprüft ist.
 class _MitKontakt extends Verbindung {
+  final gesendetes = <String>[];
+  String? fehler;
+  @override
+  Future<String?> nachrichtSenden(String chat, String text) async {
+    gesendetes.add(text);
+    return fehler;
+  }
+
   @override
   Kontakt? kontakt(String code) =>
       Kontakt(code: code, name: 'Anna', online: true, geprueft: true);
@@ -359,6 +369,69 @@ void _tests() {
     await v.fristSetzen(partner, Frist.stunden24);
     await warten(tester);
     expect(find.text('nicht stören · Prüfung'), findsOneWidget);
+    await aufhoeren(tester, v);
+  });
+
+  testWidgets('Smileys: aussuchen, löschen, abschicken', (tester) async {
+    final krypto = (await tester.runAsync(() => Krypto.neu(Tresor.imSpeicher())))!;
+    final v = _MitKontakt()..starten(testKonto(krypto), krypto);
+    await tester.pumpWidget(
+      MaterialApp(home: ChatSeite(verbindung: v, partner: partner)),
+    );
+    await tester.enterText(find.byType(TextField), 'Hallo ');
+    await tester.pump();
+    expect(find.byTooltip('Bild senden'), findsNothing); // macht Platz
+    await tester.tap(find.byTooltip('Smileys'));
+    await tester.pumpAndSettle();
+    Finder smiley(String name) => find.descendant(
+          of: find.byType(GridView),
+          matching: find.bySemanticsLabel('Smiley $name'),
+        );
+    final gitter = find.descendant(
+      of: find.byType(GridView),
+      matching: find.byType(Scrollable),
+    );
+    await tester.tap(smiley('fuchs cool'));
+    await tester.tap(smiley('fuchs cool'));
+    await tester.scrollUntilVisible(smiley('revolver'), 40, scrollable: gitter);
+    await tester.tap(smiley('revolver'));
+    await tester.pump();
+    // Im Feld ist jeder ein Bild und mit einem Druck wieder weg.
+    final imFeld = find.descendant(
+      of: find.byType(TextField),
+      matching: find.byType(SmileyBild),
+    );
+    expect(imFeld, findsNWidgets(3));
+    await tester.tap(find.byTooltip('Löschen'));
+    await tester.pump();
+    expect(imFeld, findsNWidgets(2));
+    // Die gewöhnlichen gibt es auch.
+    await tester.tap(find.text('👍'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('👎'));
+    await tester.pump();
+
+    v.fehler = 'Gerade geht es nicht.';
+    await tester.tap(find.byTooltip('Senden'));
+    await tester.pump();
+    expect(v.gesendetes, ['Hallo :fuchs_cool::fuchs_cool:👎']);
+    expect(imFeld, findsNWidgets(2)); // Es ging nichts verloren.
+    v.fehler = null;
+    await tester.tap(find.byTooltip('Senden'));
+    await tester.pump();
+    expect(v.gesendetes, hasLength(2));
+    expect(imFeld, findsNothing);
+
+    // „Zurück“ schließt zuerst die Auswahl, und die Tastatur verdrängt sie.
+    expect(find.byType(SmileyAuswahl), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(find.byType(SmileyAuswahl), findsNothing);
+    await tester.tap(find.byTooltip('Smileys'));
+    await tester.pump();
+    await tester.showKeyboard(find.byType(TextField));
+    await tester.pump();
+    expect(find.byType(SmileyAuswahl), findsNothing);
     await aufhoeren(tester, v);
   });
 

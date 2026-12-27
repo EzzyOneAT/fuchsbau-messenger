@@ -1,7 +1,7 @@
 name: fuchsbau_messenger
 description: "Fuchsbau Messenger – eigener Messenger von Fabian"
 publish_to: 'none'
-version: 0.10.9+19
+version: 0.10.10+20
 
 environment:
   sdk: ^3.14.3
@@ -28,4 +28,5 @@ flutter:
   uses-material-design: true
   assets:
     - assets/bilder/
+    - assets/smileys/
     - assets/neues.txt

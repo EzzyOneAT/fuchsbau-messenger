@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -14,6 +15,8 @@ import 'gruppe_seite.dart';
 import 'kontakt_aktionen.dart';
 import 'nachricht.dart';
 import 'sicherheit_seite.dart';
+import 'smiley_auswahl.dart';
+import 'smiley_text.dart';
 import 'status.dart';
 import 'ton.dart';
 import 'ton_anzeige.dart';
@@ -33,16 +36,19 @@ class ChatSeite extends StatefulWidget {
 }
 
 class _ChatSeiteState extends State<ChatSeite> {
-  final _textFeld = TextEditingController();
+  final _textFeld = SmileyFeld();
+  final _fokus = FocusNode();
   final _spieler = Spieler();
   bool _waehlt = false; // Bildauswahl oder Kamera sind offen.
   bool _nimmtAuf = false;
+  bool _smileys = false; // Die Auswahl ist offen.
 
   @override
   void initState() {
     super.initState();
     widget.verbindung.chatGeoeffnet(widget.partner);
     widget.verbindung.addListener(_tonPruefen);
+    _fokus.addListener(_tastaturKommt);
   }
 
   @override
@@ -51,6 +57,7 @@ class _ChatSeiteState extends State<ChatSeite> {
     _spieler.dispose();
     widget.verbindung.chatGeschlossen();
     _textFeld.dispose();
+    _fokus.dispose();
     super.dispose();
   }
 
@@ -66,21 +73,42 @@ class _ChatSeiteState extends State<ChatSeite> {
       _gruppe != null ||
       (widget.verbindung.kontakt(widget.partner)?.geprueft ?? false);
 
+  // Tastatur und Auswahl zugleich hätten am Handy keinen Platz.
+  static bool get _mitTastatur =>
+      defaultTargetPlatform == TargetPlatform.android;
+
+  void _tastaturKommt() {
+    if (_mitTastatur && _fokus.hasFocus && _smileys) {
+      setState(() => _smileys = false);
+    }
+  }
+
+  void _smileysUmschalten() {
+    setState(() => _smileys = !_smileys);
+    if (_mitTastatur && _smileys) {
+      _fokus.unfocus();
+    } else {
+      _fokus.requestFocus();
+    }
+  }
+
   Future<void> _senden() async {
-    final text = _textFeld.text.trim();
+    final text = _textFeld.nachricht;
     if (text.isEmpty) return;
     _textFeld.clear();
     final fehler =
         await widget.verbindung.nachrichtSenden(widget.partner, text);
     if (fehler == null || !mounted) return;
     // Hat nicht geklappt: Text zurückgeben, damit nichts verloren geht.
-    if (_textFeld.text.isEmpty) _textFeld.text = text;
+    if (_textFeld.text.isEmpty) _textFeld.nachricht = text;
     _meldung(fehler);
   }
 
   void _meldung(String text) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars() // Sonst wartet die neue, bis die alte weg ist.
+      ..showSnackBar(SnackBar(content: Text(text)));
   }
 
   Future<void> _bildSenden(Future<SauberesBild?> Function() quelle) async {
@@ -217,96 +245,106 @@ class _ChatSeiteState extends State<ChatSeite> {
         final status = widget.verbindung.statusVon(widget.partner);
         final farbe = online ? Farben.fuer(status.lage) : null;
         final name = _name;
-        return Scaffold(
-          appBar: AppBar(
-            titleSpacing: 0,
-            title: Row(
-              children: [
-                Profilbild(
-                  name: name,
-                  bild: widget.verbindung.profilbild(widget.partner),
-                  punkt: farbe,
-                  gruppe: gruppe != null,
-                  groesse: 38,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        name,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 17),
-                      ),
-                      Text(
-                        gruppe != null
-                            ? _gruppenText(gruppe)
-                            : _statusText(kontakt != null, geprueft, online, status),
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.normal,
-                          color: farbe ?? Farben.leise,
+        return PopScope(
+          // „Zurück“ schließt zuerst die Auswahl, wie sonst die Tastatur.
+          canPop: !(_smileys && _mitTastatur),
+          onPopInvokedWithResult: (weg, _) {
+            if (!weg) setState(() => _smileys = false);
+          },
+          child: Scaffold(
+            appBar: AppBar(
+              titleSpacing: 0,
+              title: Row(
+                children: [
+                  Profilbild(
+                    name: name,
+                    bild: widget.verbindung.profilbild(widget.partner),
+                    punkt: farbe,
+                    gruppe: gruppe != null,
+                    groesse: 38,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          name,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 17),
                         ),
+                        Text(
+                          gruppe != null
+                              ? _gruppenText(gruppe)
+                              : _statusText(kontakt != null, geprueft, online, status),
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.normal,
+                            color: farbe ?? Farben.leise,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              actions: [
+                if (gruppe != null)
+                  IconButton(
+                    onPressed: _gruppeOeffnen,
+                    icon: const Icon(Icons.info_outline),
+                    tooltip: 'Mitglieder',
+                  ),
+                if (kontakt != null && geprueft)
+                  IconButton(
+                    onPressed: () => _sicherheitOeffnen(kontakt.name),
+                    icon: Icon(
+                      widget.verbindung.verglichen(widget.partner)
+                          ? Icons.verified_user
+                          : Icons.lock,
+                      color: Farben.minze,
+                    ),
+                    tooltip: 'Verschlüsselung',
+                  ),
+                if (kontakt != null)
+                  PopupMenuButton<void>(
+                    tooltip: 'Mehr',
+                    itemBuilder: (_) => [
+                      PopupMenuItem(
+                        onTap: () => _kontaktTun(kontaktBlockieren),
+                        child: const Text('Blockieren'),
+                      ),
+                      PopupMenuItem(
+                        onTap: () => _kontaktTun(kontaktLoeschen),
+                        child: const Text('Kontakt löschen'),
                       ),
                     ],
                   ),
-                ),
               ],
             ),
-            actions: [
-              if (gruppe != null)
-                IconButton(
-                  onPressed: _gruppeOeffnen,
-                  icon: const Icon(Icons.info_outline),
-                  tooltip: 'Mitglieder',
-                ),
-              if (kontakt != null && geprueft)
-                IconButton(
-                  onPressed: () => _sicherheitOeffnen(kontakt.name),
-                  icon: Icon(
-                    widget.verbindung.verglichen(widget.partner)
-                        ? Icons.verified_user
-                        : Icons.lock,
-                    color: Farben.minze,
+            body: SafeArea(
+              child: Column(
+                children: [
+                  Expanded(
+                    child:
+                        _liste(widget.verbindung.chat(widget.partner), obenauf),
                   ),
-                  tooltip: 'Verschlüsselung',
-                ),
-              if (kontakt != null)
-                PopupMenuButton<void>(
-                  tooltip: 'Mehr',
-                  itemBuilder: (_) => [
-                    PopupMenuItem(
-                      onTap: () => _kontaktTun(kontaktBlockieren),
-                      child: const Text('Blockieren'),
-                    ),
-                    PopupMenuItem(
-                      onTap: () => _kontaktTun(kontaktLoeschen),
-                      child: const Text('Kontakt löschen'),
-                    ),
+                  _fristWahl(),
+                  if (_nimmtAuf)
+                    AufnahmeLeiste(
+                      spieler: _spieler,
+                      onSenden: _tonSenden,
+                      onVerwerfen: () => setState(() => _nimmtAuf = false),
+                      onFehler: _tonFehler,
+                    )
+                  else ...[
+                    _eingabe(_erlaubt),
+                    if (_smileys)
+                      TextFieldTapRegion(child: SmileyAuswahl(feld: _textFeld)),
                   ],
-                ),
-            ],
-          ),
-          body: SafeArea(
-            child: Column(
-              children: [
-                Expanded(
-                  child:
-                      _liste(widget.verbindung.chat(widget.partner), obenauf),
-                ),
-                _fristWahl(),
-                if (_nimmtAuf)
-                  AufnahmeLeiste(
-                    spieler: _spieler,
-                    onSenden: _tonSenden,
-                    onVerwerfen: () => setState(() => _nimmtAuf = false),
-                    onFehler: _tonFehler,
-                  )
-                else
-                  _eingabe(_erlaubt),
-              ],
+                ],
+              ),
             ),
           ),
         );
@@ -438,10 +476,7 @@ class _ChatSeiteState extends State<ChatSeite> {
               null => const [],
             },
             if (nachricht.text.isNotEmpty)
-              Text(
-                nachricht.text,
-                style: const TextStyle(fontSize: 16, color: Colors.white),
-              ),
+              SmileyText(nachricht.text),
             for (final video in Video.finden(nachricht.text)) _video(video),
             _fusszeile(nachricht),
           ],
@@ -657,35 +692,55 @@ class _ChatSeiteState extends State<ChatSeite> {
       padding: const EdgeInsets.all(8),
       child: Row(
         children: [
-          IconButton(
-            onPressed: bild(Bildwahl.waehlen),
-            icon: const Icon(Icons.image_outlined),
-            color: Farben.fuchs,
-            tooltip: 'Bild senden',
-          ),
-          if (Bildwahl.kamera)
-            IconButton(
-              onPressed: bild(Bildwahl.aufnehmen),
-              icon: const Icon(Icons.photo_camera_outlined),
-              color: Farben.fuchs,
-              tooltip: 'Foto aufnehmen',
+          // Beim Schreiben machen sie dem Text Platz.
+          ValueListenableBuilder(
+            valueListenable: _textFeld,
+            builder: (_, feld, _) => Row(
+              children: [
+                if (feld.text.isEmpty) ...[
+                  IconButton(
+                    onPressed: bild(Bildwahl.waehlen),
+                    icon: const Icon(Icons.image_outlined),
+                    color: Farben.fuchs,
+                    tooltip: 'Bild senden',
+                  ),
+                  if (Bildwahl.kamera)
+                    IconButton(
+                      onPressed: bild(Bildwahl.aufnehmen),
+                      icon: const Icon(Icons.photo_camera_outlined),
+                      color: Farben.fuchs,
+                      tooltip: 'Foto aufnehmen',
+                    ),
+                ],
+              ],
             ),
+          ),
           Expanded(
             child: Focus(
               canRequestFocus: false,
               onKeyEvent: _taste,
               child: TextField(
                 controller: _textFeld,
+                focusNode: _fokus,
                 minLines: 1,
                 maxLines: 4,
-                maxLength: 1000,
+                maxLength: SmileyFeld.maxZeichen,
                 textCapitalization: TextCapitalization.sentences,
                 // Die Tastatur soll sich nichts aus dem Chat merken.
                 enableIMEPersonalizedLearning: false,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   hintText: 'Nachricht',
                   counterText: '', // Zeichenzähler ausblenden
                   isDense: true,
+                  suffixIcon: IconButton(
+                    onPressed: _smileysUmschalten,
+                    icon: Icon(
+                      _smileys && _mitTastatur
+                          ? Icons.keyboard_outlined
+                          : Icons.emoji_emotions_outlined,
+                    ),
+                    tooltip: 'Smileys',
+                  ),
                 ),
               ),
             ),

@@ -12,6 +12,7 @@ import 'hilfsfunktionen_test.dart' as hilfe;
 import 'loeschen_test.dart' as loeschen;
 import 'profilbilder_test.dart' as profil;
 import 'sicherung_test.dart' as sicherung;
+import 'smileys_test.dart' as smileys;
 import 'status_test.dart' as status;
 import 'update_test.dart' as update;
 
@@ -24,6 +25,7 @@ void main() {
     group('Gruppen', gruppen.main);
     group('Profilbilder', profil.main);
     group('Status', status.main);
+    group('Smileys', smileys.main);
     group('Sicherung', sicherung.main);
     group('Updates', update.main);
     group('Böser Server', server.main);

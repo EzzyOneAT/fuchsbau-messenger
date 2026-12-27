@@ -239,6 +239,18 @@ Der Server sieht: dass ein Bild kommt und ungefähr, wie groß es ist.
 
 Der Server sieht ungefähr, wie lang eine Sprachnachricht ist.
 
+## Smileys
+
+- Die eigenen sind selbst gezeichnet (`smileys/*.svg`) und liegen als Bilder in
+  `assets/smileys` (216 x 216, PNG). In der Nachricht steht nur der Name, zum
+  Beispiel `:revolver:`. Man kann ihn auch von Hand tippen.
+- Ältere Versionen zeigen einen Smiley, den sie nicht kennen, als Wort.
+- Neuer Smiley: Bild in `assets/smileys` und Zeichnung in `smileys` legen,
+  dann den Namen in `lib/smileys.dart` eintragen.
+- Die gewöhnlichen Emojis zeichnet das Gerät selbst.
+
+Der Server sieht davon nichts, denn die Namen stehen im verschlüsselten Text.
+
 ## Gruppen
 
 - Höchstens 20 Mitglieder. Wer sie anlegt, ist der Chef: Nur er kann einladen,

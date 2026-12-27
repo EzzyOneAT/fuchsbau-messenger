@@ -1,3 +1,8 @@
+# 0.10.10
+Neu
+- Smileys: Das lachende Zeichen neben dem Text öffnet die Auswahl. Es gibt 39 eigene vom Fuchsbau, vom coolen Fuchs bis zur doofen Taube, und dazu die gewöhnlichen Emojis.
+- Schickst du nur bis zu drei Smileys, erscheinen sie groß.
+
 # 0.10.9
 Neu
 - Status: Online, abwesend oder nicht stören, dazu ein eigener Text. Einstellen kannst du ihn in den Einstellungen. Deine Kontakte sehen ihn neben deinem Namen, der Server nicht.
