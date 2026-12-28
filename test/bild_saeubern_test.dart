@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fuchsbau_messenger/bild_saeubern.dart';
+import 'package:fuchsbau_messenger/farbprofil.dart';
 
 import 'krypto_hilfe.dart';
 
@@ -45,6 +46,9 @@ void main() {
     ('bild.png', 60, 40),
     ('bild.webp', 40, 60), // ebenfalls gedreht
     ('einfach.webp', 60, 40),
+    ('p3.jpg', 80, 60), // mit Farbprofilen, in denen etwas versteckt ist
+    ('p3.png', 80, 60),
+    ('p3.webp', 80, 60),
   ]) {
     test('$name: Ort weg, Bild unverändert', () async {
       final roh = File('test/daten/$name').readAsBytesSync();
@@ -62,6 +66,36 @@ void main() {
       bericht.zeile('OK  $name: versteckte Daten weg, jeder Bildpunkt gleich');
     });
   }
+
+  test('Farbprofil: neu gebaut, ohne Versteck, Unsinn fliegt raus', () {
+    for (final name in ['p3.jpg', 'p3.png', 'p3.webp']) {
+      final roh = File('test/daten/$name').readAsBytesSync();
+      final sauber = bildSaeubern(roh).bytes;
+      expect(enthaelt(sauber, utf8.encode('BOESE')), isFalse, reason: name);
+      if (name != 'p3.png') {
+        expect(enthaelt(sauber, utf8.encode('acsp')), isTrue, reason: name);
+      }
+    }
+    final jpg = bildSaeubern(File('test/daten/p3.jpg').readAsBytesSync()).bytes;
+    final ab = latin1.decode(jpg).indexOf('ICC_PROFILE') + 14;
+    final laenge = ByteData.sublistView(jpg).getUint32(ab);
+    final gut = Uint8List.sublistView(jpg, ab, ab + laenge);
+    expect(profilSaeubern(gut), gut); // beim zweiten Mal gleich
+    Uint8List mit(int stelle, int wert) => Uint8List.fromList(gut)..[stelle] = wert;
+    final kurve = latin1.decode(gut).indexOf('curv');
+    for (final (was, falsch) in [
+      ('leer', Uint8List(0)),
+      ('Text', utf8.encode('GEHEIM' * 100)),
+      ('Druckfarben', mit(16, 0x43)),
+      ('ohne Kennung', mit(36, 0)),
+      ('Kurve springt', mit(kurve + 100, 255)),
+      ('Kurve zu lang', mit(kurve + 9, 1)),
+      ('abgeschnitten', Uint8List.sublistView(gut, 0, 300)),
+    ]) {
+      expect(profilSaeubern(falsch), isNull, reason: was);
+    }
+    bericht.zeile('OK  Farbprofil: Versteck weg, Farben gleich');
+  });
 
   test('Riesige, kaputte und fremde Dateien werden abgelehnt', () {
     final png = File('test/daten/bild.png').readAsBytesSync();

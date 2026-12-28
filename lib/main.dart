@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'farben.dart';
 import 'kontakte_seite.dart';
+import 'koppelung.dart';
 import 'krypto/krypto.dart';
 import 'melder.dart';
 import 'modelle.dart';
@@ -58,6 +59,7 @@ class _WeicheState extends State<Weiche> with WidgetsBindingObserver {
   Krypto? _krypto;
   bool _laedt = true;
   bool _defekt = false;
+  bool _abgemeldet = false; // von meinem anderen Gerät aus
   bool _vorne = true;
 
   @override
@@ -66,6 +68,7 @@ class _WeicheState extends State<Weiche> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _verbindung
       ..kontoSpeichern = _kontoMerken
+      ..abgemeldet = _wurdeAbgemeldet
       ..addListener(_melden);
     widget.sperre
       ..aktiv = (() => _verbindung.sperreAktiv)
@@ -158,8 +161,14 @@ class _WeicheState extends State<Weiche> with WidgetsBindingObserver {
     final sicherung = Sicherung.oeffnen(datei, passwort);
     // Klappt danach etwas nicht, geht dieselbe Datei noch einmal.
     final konto = await Verbindung.umziehen(sicherung);
-    await _anfangen(konto, await Speicher.ausSicherung(sicherung));
+    await _anfangen(konto, await Speicher.uebernehmen(sicherung.fuerNeuesGeraet));
   }
+
+  /// Ab jetzt sind es zwei Geräte mit demselben Konto.
+  Future<void> _koppeln(Koppelung koppelung) async => _anfangen(
+        koppelung.konto,
+        await Speicher.uebernehmen(koppelung.eintraege),
+      );
 
   Future<void> _anfangen(Konto konto, Krypto krypto) async {
     await Speicher.kontoSpeichern(konto);
@@ -188,6 +197,13 @@ class _WeicheState extends State<Weiche> with WidgetsBindingObserver {
     if (mounted) _verbindung.starten(konto, krypto);
   }
 
+  Future<void> _wurdeAbgemeldet() async {
+    // Auch offene Chats und Einstellungen schließen.
+    if (mounted) Navigator.popUntil(context, (seite) => seite.isFirst);
+    await _abmelden();
+    if (mounted) setState(() => _abgemeldet = true);
+  }
+
   Future<void> _abmelden() async {
     _verbindung.allesVergessen();
     unawaited(Melder.hintergrund(false));
@@ -208,7 +224,12 @@ class _WeicheState extends State<Weiche> with WidgetsBindingObserver {
     if (_defekt) return _defektSeite();
     final konto = _konto;
     if (konto == null) {
-      return StartSeite(onAnlegen: _anlegen, onZurueckholen: _zurueckholen);
+      return StartSeite(
+        onAnlegen: _anlegen,
+        onZurueckholen: _zurueckholen,
+        onKoppeln: _koppeln,
+        abgemeldet: _abgemeldet,
+      );
     }
     return KontakteSeite(
       konto: konto,

@@ -14,6 +14,7 @@ import 'package:fuchsbau_messenger/bild_saeubern.dart';
 import 'package:fuchsbau_messenger/dokument.dart';
 import 'package:fuchsbau_messenger/frist.dart';
 import 'package:fuchsbau_messenger/gruppe.dart';
+import 'package:fuchsbau_messenger/koppelung.dart';
 import 'package:fuchsbau_messenger/krypto/code_bindung.dart';
 import 'package:fuchsbau_messenger/krypto/krypto.dart';
 import 'package:fuchsbau_messenger/krypto/tresor.dart';
@@ -86,19 +87,26 @@ class Spion {
       );
       app.listen((p) {
         spion.mitschnitt.writeln('APP    $p');
-        if (spion.zumServer(p as String)) server.add(p);
+        if (spion.zumServer(p as String)) _weiter(server, p);
       }, onDone: server.close);
       server.listen((p) {
         spion.mitschnitt.writeln('SERVER $p');
         final paket = jsonDecode(p as String) as Map<String, dynamic>;
         for (final neu in spion.zurApp(paket)) {
-          if (app.readyState == WebSocket.open) {
-            app.add(jsonEncode(neu));
-          }
+          _weiter(app, jsonEncode(neu));
         }
       }, onDone: app.close);
     }, onError: (Object _) {}); // Abgebrochene TLS-Verbindungen
     return spion;
+  }
+
+  /// Beim Trennen kann noch etwas unterwegs sein. Das geht dann verloren.
+  static void _weiter(WebSocket an, String paket) {
+    try {
+      an.add(paket);
+    } on StateError {
+      return;
+    }
   }
 
   /// Kappt alle Verbindungen, wie bei einem WLAN-Aussetzer.
@@ -148,8 +156,11 @@ class Handy {
 
 Future<void> warte(bool Function() fertig) async {
   final ende = DateTime.now().add(const Duration(seconds: 15));
+  final stelle = StackTrace.current; // sonst fehlt sie im Bericht
   while (!fertig()) {
-    if (DateTime.now().isAfter(ende)) throw TimeoutException('Zu langsam');
+    if (DateTime.now().isAfter(ende)) {
+      Error.throwWithStackTrace(TimeoutException('Zu langsam'), stelle);
+    }
     await Future<void>.delayed(const Duration(milliseconds: 20));
   }
 }
@@ -1421,6 +1432,393 @@ void main() {
     expect(c.verbindung.gruppe(id), isNull);
     expect(c.verbindung.einladungen, isEmpty);
     bericht.zeile('OK  Umzug: neue Sitzungen, altes Gerät abgemeldet');
+  });
+
+  group('Zwei Geräte', () {
+    /// Koppelt ein zweites Gerät, so wie es der Nutzer macht.
+    Future<Handy> koppeln(Handy a) async {
+      final koppler = await Koppler.beginnen(spion.adresse, spion.code);
+      final kommt = koppler.warten();
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(await a.verbindung.koppeln(koppler.passwort), isTrue);
+      final da = await kommt;
+      final krypto = Krypto.laden(Tresor.imSpeicher(da.eintraege))!;
+      final pc = await Handy.starten(da.konto, krypto);
+      addTearDown(pc.verbindung.beenden);
+      expect(krypto.istZweites, isTrue);
+      expect(pc.code, a.code);
+      await warte(() => a.verbindung.anderesDa && pc.verbindung.anderesDa);
+      return pc;
+    }
+
+    /// Bis alles Verschickte überall verarbeitet ist.
+    Future<void> ruhe() => Future<void>.delayed(const Duration(seconds: 1));
+
+    bool enthaeltGeheimes() {
+      final alles = spion.mitschnitt.toString();
+      return alles.contains('GEHEIM') ||
+          [
+            for (final m in RegExp(r'"(?:inhalt|daten)": ?"([^"]+)"').allMatches(alles))
+              base64Decode(m[1]!),
+          ].any((b) => enthaelt(b, utf8.encode('GEHEIM')));
+    }
+
+    test('Alte und neue Nachrichten stehen auf beiden, der Spion sieht nichts',
+        () async {
+      final (a, b) = await zweiFreunde();
+      await a.verbindung.nachrichtSenden(b.code, 'GEHEIM alt 1');
+      await warte(() => b.chatMit(a).length == 1);
+      await b.verbindung.nachrichtSenden(a.code, 'GEHEIM alt 2');
+      await warte(() => a.chatMit(b).length == 2);
+      await a.verbindung.fristSetzen(b.code, Frist.stunden4);
+      final pc = await koppeln(a);
+      await warte(() => pc.chatMit(b).length == 2);
+      expect(pc.chatMit(b), ['GEHEIM alt 1', 'GEHEIM alt 2']);
+      expect(pc.verbindung.chat(b.code).map((n) => n.eigene), [true, false]);
+      expect(pc.verbindung.fristFuer(b.code), Frist.stunden4);
+      expect(pc.verbindung.sicherheitsnummer(b.code),
+          a.verbindung.sicherheitsnummer(b.code));
+      await warte(() => b.krypto.sitzungDa('${a.code}/2'));
+
+      // Vom Freund an beide, und von beiden an den Freund.
+      expect(await b.verbindung.nachrichtSenden(a.code, 'GEHEIM an beide'), isNull);
+      expect(await pc.verbindung.nachrichtSenden(b.code, 'GEHEIM vom PC'), isNull);
+      expect(await a.verbindung.nachrichtSenden(b.code, 'GEHEIM vom Handy'), isNull);
+      for (final h in [a, pc]) {
+        await warte(() => h.chatMit(b).length == 5);
+        expect(h.chatMit(b).toSet(), {
+          'GEHEIM alt 1', 'GEHEIM alt 2', 'GEHEIM an beide', 'GEHEIM vom PC',
+          'GEHEIM vom Handy', //
+        });
+        // Auch die Haken stimmen überall.
+        await warte(() => h.verbindung
+            .chat(b.code)
+            .where((n) => n.eigene)
+            .every((n) => n.stand == Stand.zugestellt));
+      }
+      await warte(() => b.chatMit(a).length == 5);
+      await ruhe();
+      expect(b.chatMit(a), hasLength(5)); // nichts doppelt
+      expect(enthaeltGeheimes(), isFalse);
+      expect(
+        enthaelt(File('${ordner.path}/test.db').readAsBytesSync(),
+            utf8.encode('GEHEIM')),
+        isFalse,
+      );
+      bericht.zeile('OK  Zwei Geräte: gleicher Chat, der Spion sieht nichts');
+    });
+
+    test('Gelesen am Handy heißt gelesen am PC, und die Frist gilt für beide',
+        () async {
+      final (a, b) = await zweiFreunde();
+      final pc = await koppeln(a);
+      await warte(() => b.krypto.sitzungDa('${a.code}/2'));
+      await b.verbindung.nachrichtSenden(a.code, 'normal');
+      await b.verbindung.fristSetzen(a.code, Frist.nachLesen);
+      await b.verbindung.nachrichtSenden(a.code, 'nach dem Lesen');
+      await warte(() => pc.verbindung.ungelesen(b.code) == 2);
+      await warte(() => a.verbindung.ungelesen(b.code) == 2);
+      final kurz = pc.verbindung.chat(b.code).last;
+      a.verbindung.chatGeoeffnet(b.code);
+      for (final n in a.verbindung.chat(b.code)) {
+        a.verbindung.angezeigt(b.code, n.id);
+      }
+      await warte(() => pc.verbindung.ungelesen(b.code) == 0);
+      expect(pc.verbindung.nachricht(b.code, kurz.id)!.ablauf.isBefore(kurz.ablauf),
+          isTrue); // Der Countdown läuft auch dort.
+      await warte(() => b.chatMit(a).length == 1); // beim Absender schon weg
+
+      // Am PC geschrieben, am Handy die Frist geändert.
+      await pc.verbindung.nachrichtSenden(b.code, 'vom PC');
+      await warte(() => a.chatMit(b).contains('vom PC'));
+      await warte(() => b.chatMit(a).contains('vom PC'));
+      final n = a.verbindung.chat(b.code).firstWhere((n) => n.text == 'vom PC');
+      expect(n.eigene, isTrue);
+      expect(await a.verbindung.fristAendern(b.code, {n.id}, Frist.stunde1), isNull);
+      for (final (h, chat) in [(a, b.code), (pc, b.code), (b, a.code)]) {
+        await warte(() =>
+            h.verbindung.rest(h.verbindung.nachricht(chat, n.id)!) <=
+            const Duration(hours: 1));
+      }
+      bericht.zeile('OK  Zwei Geräte: Gelesen und Löschfristen gelten für beide');
+    });
+
+    test('Bild: vom PC, vom Freund und schon vorhandene', () async {
+      final (a, b) = await zweiFreunde();
+      final bild = grossesBild(Tresor.zufall(200 * 1000));
+      Nachricht? mitBild(Handy h, String chat, String text) => h.verbindung
+          .chat(chat)
+          .where((n) => n.text == text && (n.anhang?.da ?? false))
+          .firstOrNull;
+      await b.verbindung.bildSenden(a.code, 'alt', bild);
+      await warte(() => mitBild(a, b.code, 'alt') != null);
+      final pc = await koppeln(a);
+      await warte(() => mitBild(pc, b.code, 'alt') != null);
+      await warte(() => b.krypto.sitzungDa('${a.code}/2'));
+      await b.verbindung.bildSenden(a.code, 'neu', bild);
+      await pc.verbindung.bildSenden(b.code, 'vom PC', bild);
+      await warte(() => mitBild(b, a.code, 'vom PC') != null);
+      for (final h in [a, pc]) {
+        for (final text in ['alt', 'neu', 'vom PC']) {
+          await warte(() => mitBild(h, b.code, text) != null);
+          final n = mitBild(h, b.code, text)!;
+          expect(await h.verbindung.bildLesen(b.code, n), bild.bytes);
+        }
+      }
+      // Am Handy angesehen: am PC sofort weg.
+      final n = mitBild(a, b.code, 'neu')!;
+      expect(await a.verbindung.bildAngesehen(b.code, n.id), isTrue);
+      await warte(() => pc.verbindung.nachricht(b.code, n.id) == null);
+      await warte(() => Directory('${ordner.path}/dateien').listSync().isEmpty);
+      bericht.zeile('OK  Zwei Geräte: Bilder kommen überall an, Server ist leer');
+    });
+
+    test('Beide Freunde haben zwei Geräte', () async {
+      final (a, b) = await zweiFreunde();
+      final pcA = await koppeln(a);
+      final pcB = await koppeln(b);
+      await warte(() => pcA.krypto.sitzungDa('${b.code}/2') &&
+          pcB.krypto.sitzungDa('${a.code}/2'));
+      var zahl = 0;
+      for (final (h, an) in [(pcA, b), (pcB, a), (a, b), (b, a)]) {
+        expect(await h.verbindung.nachrichtSenden(an.code, 'Nr. ${++zahl}'), isNull);
+        for (final (g, chat) in [(a, b), (pcA, b), (b, a), (pcB, a)]) {
+          await warte(() => g.chatMit(chat).length == zahl);
+        }
+      }
+    });
+
+    test('Gruppe: Chef am PC, Änderungen von beiden, Auflösen', () async {
+      final a = await handy('Anna');
+      final b = await handy('Ben');
+      final c = await handy('Clara');
+      await befreunden(a, b);
+      await befreunden(a, c);
+      final pc = await koppeln(a);
+      await warte(() => pc.verbindung.kontakte.length == 2);
+      await pc.verbindung.gruppeAnlegen('Am PC', [pc.verbindung.kontakt(b.code)!]);
+      final id = pc.verbindung.gruppen.single.id;
+      await warte(() => a.verbindung.gruppe(id)?.beigetreten ?? false);
+      await warte(() => b.verbindung.einladungen.isNotEmpty);
+      await b.verbindung.gruppeBeitreten(id);
+      for (final h in [a, pc]) {
+        await warte(() => h.verbindung.gruppe(id)!.empfaenger(a.code).length == 1);
+      }
+      await b.verbindung.nachrichtSenden(id, 'von Ben');
+      await pc.verbindung.nachrichtSenden(id, 'vom PC');
+      await a.verbindung.nachrichtSenden(id, 'vom Handy');
+      for (final h in [a, pc, b]) {
+        await warte(() => h.verbindung.chat(id).length == 3);
+      }
+      // Am Handy geändert: Der PC macht es nicht rückgängig.
+      await a.verbindung.gruppeAendern(id,
+          name: 'Am Handy', dazu: [a.verbindung.kontakt(c.code)!]);
+      await warte(() => c.verbindung.einladungen.isNotEmpty);
+      await c.verbindung.gruppeBeitreten(id);
+      await ruhe();
+      for (final h in [a, pc, b, c]) {
+        expect(h.verbindung.gruppe(id)!.name, 'Am Handy');
+        expect(h.verbindung.gruppe(id)!.hat(c.code), isTrue);
+      }
+      // Aufgelöst, während der PC aus ist: Er belebt sie nicht wieder.
+      pc.verbindung.stoppen();
+      await a.verbindung.gruppeVerlassen(id);
+      await warte(() => b.verbindung.gruppe(id) == null);
+      pc.verbindung.starten(pc.konto, pc.krypto);
+      await warte(() => pc.verbindung.gruppe(id) == null);
+      await ruhe();
+      for (final h in [a, pc, b, c]) {
+        expect(h.verbindung.gruppe(id), isNull);
+        expect(h.verbindung.einladungen, isEmpty);
+      }
+      bericht.zeile('OK  Zwei Geräte: Gruppen bleiben auf beiden gleich');
+    });
+
+    test('Profilbild, Status, Name, Blockieren und Freigeben', () async {
+      final (a, b) = await zweiFreunde();
+      await a.verbindung.profilbildSetzen(rauschen(1));
+      await warte(() => b.verbindung.profilbild(a.code) != null);
+      final pc = await koppeln(a);
+      await warte(() => pc.verbindung.profilbild(a.code) != null);
+      await pc.verbindung.profilbildSetzen(rauschen(2));
+      await a.verbindung.statusSetzen(const Status(Lage.abwesend));
+      for (final h in [a, pc, b]) {
+        await warte(() =>
+            '${h.verbindung.profilbild(a.code)}' == '${rauschen(2)}');
+      }
+      await warte(() => pc.verbindung.meinStatus.lage == Lage.abwesend);
+      await warte(() => b.verbindung.statusVon(a.code).lage == Lage.abwesend);
+      expect(await pc.verbindung.nameAendern('Fabian vom PC'), isTrue);
+      await warte(() => a.verbindung.meinName == 'Fabian vom PC');
+
+      await a.verbindung.blockieren(b.code, 'Freund');
+      await warte(() => pc.verbindung.istBlockiert(b.code));
+      expect(pc.verbindung.freigeben(b.code), isTrue);
+      for (final h in [a, pc]) {
+        await warte(() => !h.verbindung.istBlockiert(b.code));
+      }
+      await ruhe();
+      for (final h in [a, pc]) {
+        expect(h.verbindung.istBlockiert(b.code), isFalse);
+        expect(h.verbindung.kontakt(b.code), isNotNull);
+      }
+      bericht.zeile('OK  Zwei Geräte: Profil und Blockliste gleichen sich ab');
+    });
+
+    test('Abmelden: Der PC verliert alles, das Handy schreibt weiter', () async {
+      final (a, b) = await zweiFreunde();
+      final pc = await koppeln(a);
+      await warte(() => b.krypto.sitzungDa('${a.code}/2'));
+      var weg = 0;
+      pc.verbindung.abgemeldet = () async => weg++;
+      expect(a.verbindung.geraetAbmelden(), isTrue);
+      await warte(() => weg > 0);
+      await warte(() => !a.verbindung.anderesDa && !a.verbindung.zuZweit);
+      await warte(() => !b.krypto.sitzungDa('${a.code}/2'));
+      final vorher = spion.mitschnitt.length;
+      await b.verbindung.nachrichtSenden(a.code, 'nur noch Handy');
+      await a.verbindung.nachrichtSenden(b.code, 'ja');
+      await warte(() => a.chatMit(b).length == 2 && b.chatMit(a).length == 2);
+      expect(spion.mitschnitt.toString().substring(vorher),
+          isNot(contains('"an":"${a.code}/2"')));
+      // War er dabei aus, merkt er es beim nächsten Verbinden.
+      weg = 0;
+      pc.verbindung.starten(pc.konto, pc.krypto);
+      await warte(() => weg == 1);
+      // Und ein neues Gerät geht danach auch.
+      final neu = await koppeln(a);
+      await warte(() => neu.chatMit(b).length == 2);
+      bericht.zeile('OK  Zwei Geräte: Abgemeldet heißt abgemeldet');
+    });
+
+    test('Angriffe auf das Koppeln', () async {
+      final (a, b) = await zweiFreunde();
+      final dieb = await Geraet.neu();
+      final meldungen = <String>[];
+      a.verbindung.meldungen.listen(meldungen.add);
+
+      // Falsches Passwort: Unter der Kennung wartet niemand.
+      expect(await a.verbindung.koppeln(Sicherung.neuesPasswort()), isFalse);
+      expect(meldungen.last, contains('wartet nicht'));
+      expect(a.verbindung.zuZweit, isFalse);
+
+      // Der Server tauscht das Paket aus oder verändert ein Bit.
+      final fremdes = Koppelung(a.konto, dieb.krypto.fuerZweites().eintraege)
+          .verschliessen(Sicherung.neuesPasswort());
+      for (final faelschen in <String Function(String)>[
+        (_) => fremdes,
+        (echt) => base64Encode(veraendert(base64Decode(echt), 40)),
+        (_) => '',
+      ]) {
+        spion.zurApp = (p) => [
+              if (p['typ'] == 'konto')
+                {...p, 'inhalt': faelschen(p['inhalt'] as String)}
+              else
+                p,
+            ];
+        final koppler = await Koppler.beginnen(spion.adresse, spion.code);
+        final kommt = expectLater(koppler.warten(), throwsA(isA<VerbindungsFehler>()));
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        await a.verbindung.koppeln(koppler.passwort);
+        await kommt;
+        a.verbindung.geraetAbmelden();
+        await warte(() => !a.verbindung.zuZweit);
+      }
+      spion.zurApp = (p) => [p];
+      // Kein Schlüssel und kein Passwort im Mitschnitt.
+      final geheim = a.krypto.tresor.lesen('ich/schluessel')!;
+      expect(spion.mitschnitt.toString(), isNot(contains(base64Encode(geheim))));
+
+      // Der Server behauptet, es gäbe zweite Geräte, und reicht dafür die
+      // Schlüssel eines Fremden heraus.
+      spion.zurApp = (p) {
+        if (p['typ'] == 'liste') {
+          p['zweites'] = true;
+          for (final k in p['kontakte'] as List) {
+            (k as Map)['zweites'] = true;
+          }
+        }
+        if (p['typ'] == 'buendel' && '${p['code']}'.endsWith('/2')) {
+          return [
+            {...dieb.buendel(mitEinmal: false), 'code': p['code']},
+          ];
+        }
+        return [p];
+      };
+      await spion.trennen();
+      await warte(() => !a.verbindung.verbunden);
+      a.verbindung.neuVersuchen();
+      await warte(() => a.verbindung.anderesDa);
+      expect(await a.verbindung.nachrichtSenden(b.code, 'nur für dich'), isNull);
+      await warte(() => b.chatMit(a).contains('nur für dich'));
+      expect(a.verbindung.zuZweit, isFalse); // Das weiß a besser.
+      expect(a.krypto.sitzungDa('${a.code}/2'), isFalse);
+      expect(a.krypto.sitzungDa('${b.code}/2'), isFalse);
+      expect(spion.mitschnitt.toString(),
+          isNot(contains(RegExp(r'"typ":"nachricht","an":"[^"]*/2"'))));
+      bericht.zeile('OK  Koppeln: Gefälschte Pakete und Geräte fallen auf');
+    });
+
+    test('Niemand anders kann sich als mein zweites Gerät ausgeben', () async {
+      final (a, b) = await zweiFreunde();
+      final pc = await koppeln(a);
+      await warte(() => pc.verbindung.kontakte.isNotEmpty);
+      await b.verbindung.nachrichtSenden(a.code, 'eins');
+      await warte(() => pc.chatMit(b).length == 1);
+      // B schickt echte, richtig verschlüsselte Befehle. Sie gelten nicht,
+      // auch wenn der Server behauptet, sie kämen von meinem Handy.
+      for (final alsIch in [false, true]) {
+        spion.zurApp = (p) => [
+              if (alsIch && p['typ'] == 'nachricht' && p['von'] == b.code)
+                {...p, 'von': a.code}
+              else
+                p,
+            ];
+        for (final inhalt in <Map<String, dynamic>>[
+          {'art': 'stand', 'daten': {'blockiert/${b.code}': null, 'frist/${b.code}': base64Encode(utf8.encode('stunde1'))}},
+          {'art': 'kopie', 'chat': b.code, 'an': [b.code], 'inhalt': {
+            'art': 'text', 'id': 'A' * 16, 'text': 'untergeschoben', 'frist': 60,
+            'zeit': DateTime.now().millisecondsSinceEpoch, 'nachLesen': false,
+          }},
+          {'art': 'gesehen', 'chat': b.code, 'ids': [pc.verbindung.chat(b.code).first.id]},
+          {'art': 'stand_bitte'},
+        ]) {
+          final post = Postfach(b.krypto);
+          for (final u in await post.stillSchicken(a.code, a.code, inhalt)) {
+            b.verbindung.schickenRoh(post.paket(u));
+          }
+        }
+        await ruhe();
+        for (final h in [a, pc]) {
+          expect(h.verbindung.chat(b.code).where((n) => n.eigene), isEmpty);
+          expect(h.verbindung.fristFuer(b.code), Frist.stunden24);
+          expect(h.verbindung.ungelesen(b.code), 1);
+        }
+      }
+      bericht.zeile('OK  Zwei Geräte: Freunde und Server können nichts befehlen');
+    });
+
+    test('Alte App beim Freund: Vom PC geht es noch nicht, vom Handy schon',
+        () async {
+      final (a, b) = await zweiFreunde();
+      final pc = await koppeln(a);
+      spion.zurApp = (p) {
+        for (final k in (p['kontakte'] as List?) ?? const []) {
+          (k as Map)['versteht'] = false;
+        }
+        return [p];
+      };
+      await spion.trennen();
+      await warte(() => !pc.verbindung.verbunden && !a.verbindung.verbunden);
+      pc.verbindung.neuVersuchen();
+      a.verbindung.neuVersuchen();
+      await warte(() => pc.verbindung.anderesDa &&
+          pc.verbindung.verbunden && a.verbindung.verbunden);
+      await ruhe();
+      expect(await pc.verbindung.nachrichtSenden(b.code, 'x'), contains('neueste'));
+      expect(await a.verbindung.nachrichtSenden(b.code, 'y'), isNull);
+      await warte(() => pc.chatMit(b).contains('y'));
+    });
   });
 
   test('TikTok-Kurzlink: Nur der saubere Link verlässt das Gerät', () async {

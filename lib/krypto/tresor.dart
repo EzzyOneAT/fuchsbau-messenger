@@ -34,6 +34,11 @@ class Tresor {
   Future<void> _warteschlange = Future<void>.value();
   bool _zu = false;
 
+  /// Erfährt nach jeder gespeicherten Transaktion, was sich geändert hat und
+  /// was vorher dort stand. Außer es wurde mit „melden: false“ geschrieben.
+  void Function(Map<String, Uint8List?> vorher)? nachAenderung;
+  final _ohneMeldung = <String>{};
+
   /// Öffnet den Tresor oder legt ihn neu an. Passt der Schlüssel nicht oder
   /// wurde die Datei verändert, gibt es einen Fehler.
   static Future<Tresor> oeffnen(File datei, Uint8List schluessel) async {
@@ -82,10 +87,11 @@ class Tresor {
       }.where((n) => n.startsWith(anfang) && lesen(n) != null).toList();
 
   /// Ändert einen Eintrag. null löscht ihn. Nur in einer [transaktion].
-  void schreiben(String name, Uint8List? wert) {
+  void schreiben(String name, Uint8List? wert, {bool melden = true}) {
     final entwurf = _entwurf;
     if (entwurf == null) throw StateError('Schreiben nur in einer Transaktion');
     entwurf[name] = wert;
+    if (!melden) _ohneMeldung.add(name);
   }
 
   /// Führt [aktion] allein aus (nie zwei gleichzeitig), speichert alle
@@ -103,12 +109,19 @@ class Tresor {
             final wert = e.value;
             wert == null ? neu.remove(e.key) : neu[e.key] = wert;
           }
+          final vorher = {
+            for (final name in entwurf.keys)
+              if (!_ohneMeldung.contains(name)) name: _daten[name],
+          };
           await _speichern(neu);
           _daten = neu;
+          _entwurf = null;
+          nachAenderung?.call(vorher);
         }
         return ergebnis;
       } finally {
         _entwurf = null;
+        _ohneMeldung.clear();
       }
     });
     _warteschlange = lauf.then<void>((_) {}, onError: (Object _) {});

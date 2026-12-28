@@ -1,6 +1,7 @@
 // Zeichnet jede Seite als Bild nach build\bilder\. So sieht man das Design,
 // ohne die App zu starten. Nebenbei schlägt der Test fehl, wenn auf einem
 // kleinen Handy mit großer Schrift irgendwo etwas über den Rand läuft.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -21,6 +22,8 @@ import 'package:fuchsbau_messenger/gruppe.dart';
 import 'package:fuchsbau_messenger/gruppe_seite.dart';
 import 'package:fuchsbau_messenger/hinzufuegen_seite.dart';
 import 'package:fuchsbau_messenger/kontakte_seite.dart';
+import 'package:fuchsbau_messenger/koppeln_seite.dart';
+import 'package:fuchsbau_messenger/koppelung.dart';
 import 'package:fuchsbau_messenger/krypto/krypto.dart';
 import 'package:fuchsbau_messenger/krypto/tresor.dart';
 import 'package:fuchsbau_messenger/modelle.dart';
@@ -38,6 +41,7 @@ import 'package:fuchsbau_messenger/status_seite.dart';
 import 'package:fuchsbau_messenger/ton.dart';
 import 'package:fuchsbau_messenger/update.dart';
 import 'package:fuchsbau_messenger/verbindung.dart';
+import 'package:fuchsbau_messenger/zweites_geraet_seite.dart';
 import 'package:libsignal/libsignal.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -50,6 +54,21 @@ const bau = 'Gruppe_Fuchsbau1';
 class _Einlader extends Verbindung {
   @override
   Future<String?> einladen() async => 'EIN-7K2M-9QXD-4TRW-H6PA';
+}
+
+class _Gekoppelt extends Verbindung {
+  @override
+  bool get zuZweit => true;
+}
+
+/// Ein neues Gerät, auf dessen Code niemand antwortet.
+class _Wartender implements Koppler {
+  @override
+  String get passwort => '7K2M-9QXD-4TRW-H6PA-CCDD-EEFF';
+  @override
+  Future<Koppelung> warten() => Completer<Koppelung>().future;
+  @override
+  void abbrechen() {}
 }
 
 void main() => group('Bilder', _tests);
@@ -359,7 +378,15 @@ void _tests() {
     'start': (_) => StartSeite(
           onAnlegen: (_, _, _, _) async {},
           onZurueckholen: (_, _) async {},
+          onKoppeln: (_) async {},
         ),
+    'koppeln': (_) => KoppelnSeite(onKoppeln: (_) async {}),
+    'koppeln_code': (_) => KoppelnSeite(onKoppeln: (_) async {}),
+    'zweites': (v) => ZweitesGeraetSeite(konto: konto, verbindung: v),
+    'zweites_fremd': (v) =>
+        ZweitesGeraetSeite(konto: konto, verbindung: v..anderesDa = true),
+    'zweites_da': (_) => ZweitesGeraetSeite(
+        konto: konto, verbindung: _Gekoppelt()..anderesDa = true),
     'kontakte': (v) => KontakteSeite(
           konto: konto,
           verbindung: v,
@@ -554,6 +581,17 @@ void _tests() {
           addTearDown(() => bote.setMockMethodCallHandler(kanal, null));
           await tester.ensureVisible(find.text('Sicherung erstellen'));
           await tester.tap(find.text('Sicherung erstellen'));
+        }
+        if (name == 'koppeln_code') {
+          final echt = KoppelnSeite.beginnen;
+          KoppelnSeite.beginnen = (_, _) async => _Wartender();
+          addTearDown(() => KoppelnSeite.beginnen = echt);
+          await tester.enterText(find.byType(TextField).first, 'chat.example.org:8765');
+          await tester.enterText(find.byType(TextField).last, konto.serverCode);
+          await tester.ensureVisible(find.text('Weiter'));
+          await tester.tap(find.text('Weiter'));
+          await tester.pump();
+          expect(find.byType(SelectableText), findsOneWidget);
         }
         if (name == 'profil_neu') {
           const kanal = MethodChannel('fuchsbau/bilder');

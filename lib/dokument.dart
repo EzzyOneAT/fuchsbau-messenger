@@ -1,9 +1,8 @@
 import 'dart:convert';
-import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 
-import 'docx_pruefen.dart';
+import 'office_pruefen.dart';
 import 'pdf_pruefen.dart';
 
 /// Das Dokument wird nicht verschickt oder nicht herausgegeben. Den Text kann
@@ -27,7 +26,8 @@ class DokumentFehler implements Exception {
 
 enum Dokumentart {
   pdf('PDF'),
-  docx('Word');
+  docx('Word'),
+  xlsx('Excel');
 
   const Dokumentart(this.text);
   final String text;
@@ -64,8 +64,7 @@ class SauberesDokument {
         return Dokumentart.pdf;
       }
       if (beginntMit('PK\x03\x04')) {
-        DocxPruefer(bytes).pruefen();
-        return Dokumentart.docx;
+        return OfficePruefer(bytes).pruefen();
       }
     } on DokumentFehler {
       rethrow;
@@ -74,7 +73,7 @@ class SauberesDokument {
       throw DokumentFehler.beschaedigt;
     }
     throw const DokumentFehler(
-      'Das geht nicht. Erlaubt sind PDF und Word-Dateien mit der Endung .docx.',
+      'Das geht nicht. Erlaubt sind PDF, Word (.docx) und Excel (.xlsx).',
     );
   }
 
@@ -85,7 +84,7 @@ class SauberesDokument {
     '\u2028-\u202E\u2060-\u206F\uFEFF]',
   );
   static final _verboten = RegExp(r'[<>:"/\\|?*]');
-  static final _endung = RegExp(r'\.(pdf|docx)$', caseSensitive: false);
+  static final _endung = RegExp(r'\.(pdf|docx|xlsx)$', caseSensitive: false);
   static final _raender = RegExp(r'^[\s.]+|[\s.]+$');
   static final _geraet = RegExp(
     r'^(con|prn|aux|nul|com\d|lpt\d)(\.|$)',
@@ -110,20 +109,6 @@ class SauberesDokument {
     if (name.isEmpty) name = 'Dokument';
     if (_geraet.hasMatch(name)) name = '_$name';
     return '$name.${art.name}';
-  }
-}
-
-/// Entpackt höchstens [hoechstens] Bytes. Ein paar Kilobyte können sich sonst
-/// zu Gigabytes aufblasen.
-Uint8List entpacken(Uint8List daten, {required bool roh, required int hoechstens}) {
-  final filter = RawZLibFilter.inflateFilter(raw: roh)
-    ..process(daten, 0, daten.length);
-  final fertig = BytesBuilder(copy: false);
-  while (true) {
-    final teil = filter.processed(flush: false);
-    if (teil == null || teil.isEmpty) return fertig.takeBytes();
-    fertig.add(teil);
-    if (fertig.length > hoechstens) throw DokumentFehler.beschaedigt;
   }
 }
 

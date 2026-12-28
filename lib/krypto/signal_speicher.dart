@@ -12,25 +12,25 @@ class SitzungsSpeicher implements SessionStore {
   SitzungsSpeicher(this._tresor);
   final Tresor _tresor;
 
-  static String _name(ProtocolAddress a) => 'sitzung/${a.name()}/${a.deviceId()}';
+  static String name(ProtocolAddress a) => 'sitzung/${a.name()}/${a.deviceId()}';
 
   @override
   Future<SessionRecord?> loadSession(ProtocolAddress address) async {
-    final bytes = _tresor.lesen(_name(address));
+    final bytes = _tresor.lesen(name(address));
     return bytes == null ? null : SessionRecord.deserialize(bytes: bytes);
   }
 
   @override
   Future<void> storeSession(ProtocolAddress address, SessionRecord record) async =>
-      _tresor.schreiben(_name(address), record.serialize());
+      _tresor.schreiben(name(address), record.serialize());
 
   @override
   Future<bool> containsSession(ProtocolAddress address) async =>
-      _tresor.lesen(_name(address)) != null;
+      _tresor.lesen(name(address)) != null;
 
   @override
   Future<void> deleteSession(ProtocolAddress address) async =>
-      _tresor.schreiben(_name(address), null);
+      _tresor.schreiben(name(address), null);
 
   @override
   Future<void> deleteAllSessions(String name) async {
@@ -52,10 +52,11 @@ class SitzungsSpeicher implements SessionStore {
 /// übernommen. Nur Krypto.kontaktMerken() trägt sie ein, nachdem der
 /// FUX-Code nachgerechnet wurde.
 class IdentitaetsSpeicher implements IdentityKeyStore {
-  IdentitaetsSpeicher(this._tresor, this._ich, this._regId);
+  IdentitaetsSpeicher(this._tresor, this._ich, this._regId, this._code);
   final Tresor _tresor;
   final IdentityKeyPair _ich;
   final int _regId;
+  final String _code;
 
   static String name(String code) => 'kontakt/$code';
 
@@ -67,7 +68,10 @@ class IdentitaetsSpeicher implements IdentityKeyStore {
 
   @override
   Future<PublicKey?> getIdentity(ProtocolAddress address) async {
-    final bytes = _tresor.lesen(name(address.name()));
+    // Mein anderes Gerät hat dieselbe Identität wie dieses.
+    final bytes = address.name() == _code
+        ? _ich.publicKey
+        : _tresor.lesen(name(address.name()));
     return bytes == null ? null : PublicKey.deserialize(bytes: bytes);
   }
 

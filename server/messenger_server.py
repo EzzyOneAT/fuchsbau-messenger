@@ -20,6 +20,11 @@ Was er speichert (in messenger.db):
 Ein Konto bekommt nur, wer eine Einladung hat. Jede gilt einmal und 7 Tage.
 Wer in der App einladen darf, bestimmt FUCHSBAU_EINLADEN:
   alle = jeder mit Konto, chef = nur der mit der ersten Einladung
+
+Zu einem Konto gehoeren hoechstens zwei Geraete, zum Beispiel Handy und PC. Das
+erste heisst wie das Konto ("FUX-..."), das zweite "FUX-.../2". Jedes hat eigene
+Schluessel und einen eigenen Briefkasten. Kontakte und Gruppen gelten fuer beide.
+
 Befehle:
   messenger_server.py --chef ADRESSE         zeigt sie, solange es keinen gibt
   messenger_server.py --chef ADRESSE neu     macht jemand anderen zum Chef
@@ -77,6 +82,10 @@ EINLADUNG_GILT = 7 * 24 * 60 * 60
 MAX_EINLADUNGEN = int(os.environ.get("FUCHSBAU_MAX_EINLADUNGEN", 10))  # offene pro Konto, auch pro Minute
 ALLE_LADEN_EIN = os.environ.get("FUCHSBAU_EINLADEN", "alle") == "alle"
 MAX_BRIEFE = 200        # wartende Nachrichten pro Absender und Empfaenger
+MAX_BRIEFE_EIGENE = 3000  # zwischen den zwei Geraeten eines Kontos
+MAX_KOPPLER = 20        # neue Geraete, die gerade auf ihr Konto warten
+KOPPELN_GEDULD = 5 * 60
+MAX_KOPPEL_PAKET = 8000
 TAG = 24 * 60 * 60
 MAX_FRIST = TAG         # laenger als 24 Stunden bleibt NICHTS liegen
 
@@ -107,13 +116,16 @@ MAX_NEUE_KONTEN = int(os.environ.get("FUCHSBAU_MAX_NEU", 10))  # insgesamt
 ZEICHEN = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
 CODE_MUSTER = re.compile(rf"FUX(-[{ZEICHEN}]{{4}}){{4}}")
 GRUPPEN_MUSTER = re.compile(r"[A-Za-z0-9_-]{16}")
+KOPPEL_MUSTER = re.compile(r"[0-9a-f]{64}")
+ZWEITES = "/2"
 
 # Stand eines Mitglieds
 EINGELADEN, DABEI, WEG = 0, 1, 2
 
 WOANDERS_ANGEMELDET = 4000  # eigene Nummer fuer "Verbindung ersetzt"
 
-online = {}  # Code -> Verbindung
+online = {}  # Geraet -> Verbindung
+koppler = {}  # Kennung -> Future, das auf das Konto wartet
 zeiten = defaultdict(deque)  # fuer die Begrenzungen pro Minute
 unbekannte = Counter()  # Adresse -> Verbindungen ohne Anmeldung
 db = None
@@ -126,6 +138,7 @@ def datenbank_oeffnen(pfad=DATENBANK):
     # Geloeschtes wird in der Datei mit Nullen ueberschrieben, statt nur
     # als "frei" markiert zu werden.
     db.execute("PRAGMA secure_delete = ON")
+    db.create_function("konto", 1, konto_von, deterministic=True)
     db.executescript(
         """
         CREATE TABLE IF NOT EXISTS konten (
@@ -133,9 +146,15 @@ def datenbank_oeffnen(pfad=DATENBANK):
             geheim_hash TEXT NOT NULL,
             name TEXT NOT NULL,
             identitaet TEXT NOT NULL,  -- oeffentlicher Schluessel
-            reg_id INTEGER NOT NULL
+            reg_id INTEGER NOT NULL,
+            versteht INTEGER NOT NULL DEFAULT 0  -- 1: die App kennt zweite Geraete
         );
-        -- Oeffentliche Schluessel, mit denen andere eine Sitzung beginnen.
+        -- Das zweite Geraet eines Kontos. Das erste steht in "konten".
+        CREATE TABLE IF NOT EXISTS zweite (
+            code TEXT PRIMARY KEY, geheim_hash TEXT NOT NULL, reg_id INTEGER NOT NULL
+        );
+        -- Oeffentliche Schluessel, mit denen andere eine Sitzung beginnen. Hier und
+        -- im Briefkasten steht in "code", "von" und "an" immer ein Geraet.
         CREATE TABLE IF NOT EXISTS schluessel (
             code TEXT NOT NULL, sorte TEXT NOT NULL, id INTEGER NOT NULL,
             daten TEXT NOT NULL, PRIMARY KEY (code, sorte, id)
@@ -190,15 +209,40 @@ def datenbank_oeffnen(pfad=DATENBANK):
         CREATE TABLE IF NOT EXISTS sicherungen (code TEXT PRIMARY KEY, hash TEXT NOT NULL);
         """
     )
-    # In der ersten Fassung gab es die Spalte "von" noch nicht.
-    if "von" not in [z[1] for z in abfrage("PRAGMA table_info(einladungen)")]:
-        db.execute("ALTER TABLE einladungen ADD COLUMN von TEXT NOT NULL DEFAULT ''")
+    # In frueheren Fassungen gab es diese Spalten noch nicht.
+    for tabelle, spalte, art in (("einladungen", "von", "TEXT NOT NULL DEFAULT ''"),
+                                 ("konten", "versteht", "INTEGER NOT NULL DEFAULT 0")):
+        if spalte not in [z[1] for z in abfrage(f"PRAGMA table_info({tabelle})")]:
+            db.execute(f"ALTER TABLE {tabelle} ADD COLUMN {spalte} {art}")
 
 
 def abfrage(sql, *werte):
     # Die Fragezeichen im SQL fuellt sqlite3 selbst. So kann niemand
     # ueber einen Namen eigene Datenbank-Befehle einschleusen.
     return db.execute(sql, werte).fetchall()
+
+
+def konto_von(geraet):
+    return geraet.split("/")[0]
+
+
+def geraete_von(code):
+    return code, code + ZWEITES
+
+
+def hat_zweites(code):
+    """Erst, wenn es seine Schluessel geschickt hat. Vorher kann ihm niemand schreiben."""
+    return bool(abfrage(
+        "SELECT 1 FROM zweite z JOIN schluessel s ON s.code = z.code || ? "
+        "WHERE z.code = ? AND s.sorte = 'signiert'", ZWEITES, code))
+
+
+def versteht_zweite(code):
+    return bool(abfrage("SELECT 1 FROM konten WHERE code = ? AND versteht", code))
+
+
+def ist_online(code):
+    return any(g in online for g in geraete_von(code))
 
 
 def name_von(code):
@@ -217,6 +261,17 @@ def hat_blockiert(wer, wen):
 def darf_schreiben(a, b):
     """Kontakte duerfen immer, sonst nur Mitglieder derselben Gruppe."""
     return sind_kontakte(a, b) or in_einer_gruppe(a, b)
+
+
+def darf_an_geraet(ich, an):
+    """Dasselbe fuer einzelne Geraete. Meine zwei duerfen sich immer schreiben."""
+    a, b = konto_von(ich), konto_von(an)
+    if an != b and not (an == b + ZWEITES and hat_zweites(b)):
+        return False
+    if a == b:
+        return ich != an
+    # Eine alte App weiss nicht, von wem eine Nachricht eines zweiten Geraets ist.
+    return darf_schreiben(a, b) and (ich == a or versteht_zweite(b))
 
 
 def in_einer_gruppe(a, b):
@@ -368,21 +423,26 @@ def zu_oft(schluessel, grenze, sekunden=60):
     return False
 
 
-def senden(code, paket):
-    """Schickt ein Paket an ein Konto. False, wenn es nicht online ist."""
-    verbindung = online.get(code)
-    if verbindung is None:
-        return False
-    broadcast([verbindung], json.dumps(paket))
-    return True
+def senden(geraet, paket):
+    """Schickt ein Paket an EIN Geraet, wenn es online ist."""
+    if (verbindung := online.get(geraet)) is not None:
+        broadcast([verbindung], json.dumps(paket))
 
 
-def fehler(code, text, art=""):
-    senden(code, {"typ": "fehler", "text": text, "art": art})
+def senden_an_alle(code, paket):
+    """Schickt ein Paket an alle Geraete eines Kontos."""
+    for geraet in geraete_von(code):
+        senden(geraet, paket)
+
+
+def fehler(geraet, text, art=""):
+    senden(geraet, {"typ": "fehler", "text": text, "art": art})
 
 
 def liste_senden(code):
     """Schickt einem Konto den aktuellen Stand von Kontakten und Anfragen."""
+    if not ist_online(code):
+        return
     kontakte = abfrage(
         "SELECT k.code, k.name, k.identitaet FROM kontakte f JOIN konten k ON k.code = f.freund "
         "WHERE f.code = ? ORDER BY k.name COLLATE NOCASE", code)
@@ -397,17 +457,21 @@ def liste_senden(code):
     blockiert = [z[0] for z in abfrage("SELECT wen FROM blockiert WHERE wer = ?", code)]
     # Wer blockiert ist, sieht den anderen einfach nie mehr online.
     unsichtbar = {z[0] for z in abfrage("SELECT wer FROM blockiert WHERE wen = ?", code)}
-    senden(code, {
+    senden_an_alle(code, {
         "typ": "liste",
+        "zweites": hat_zweites(code),
         "kontakte": [
-            {"code": c, "name": n, "identitaet": i, "online": c in online and c not in unsichtbar}
+            {"code": c, "name": n, "identitaet": i,
+             "online": ist_online(c) and c not in unsichtbar,
+             "zweites": hat_zweites(c), "versteht": versteht_zweite(c)}
             for c, n, i in kontakte],
         "blockiert": blockiert,
         "anfragen": [{"code": c, "name": n} for c, n in eingang],
         "gesendet": [z[0] for z in ausgang],
         "gruppen": [
             {"id": g, "chef": chef, "nr": nr, "mitglieder": [
-                {"code": c, "stand": stand, "identitaet": i}
+                {"code": c, "stand": stand, "identitaet": i,
+                 "zweites": hat_zweites(c), "versteht": versteht_zweite(c)}
                 for c, stand, i in abfrage(
                     "SELECT m.code, m.stand, k.identitaet FROM mitglieder m "
                     "LEFT JOIN konten k ON k.code = m.code WHERE m.gruppe = ?", g)]}
@@ -439,10 +503,94 @@ def einladung_finden(code):
     return zeilen[0] if zeilen else None
 
 
-def einladen(ich, paket):
+def einladen(geraet, paket):
+    ich = konto_von(geraet)
     if not darf_einladen(ich) or zu_oft(("einladung", ich), MAX_EINLADUNGEN):
-        return fehler(ich, "Gerade kannst du niemanden einladen.", "einladung")
-    senden(ich, {"typ": "einladung", "code": einladung_erzeugen(von=ich)})
+        return fehler(geraet, "Gerade kannst du niemanden einladen.", "einladung")
+    senden(geraet, {"typ": "einladung", "code": einladung_erzeugen(von=ich)})
+
+
+# --- Zweites Geraet ---------------------------------------------------------
+# Das neue Geraet denkt sich ein Passwort aus und wartet hier unter einer Kennung,
+# die daraus berechnet ist. Das alte liest das Passwort vom Bildschirm des neuen
+# ab und schickt das Konto damit verschluesselt her. Das Passwort sieht der Server
+# nie. Er kann das Paket also weder lesen noch faelschen.
+def geraet_koppeln(geraet, paket):
+    kennung, geheim = text_holen(paket, "id"), text_holen(paket, "geheim")
+    inhalt, reg_id = text_holen(paket, "inhalt"), zahl_holen(paket, "reg_id")
+    # Nur das erste Geraet darf das. Und ein zweites gibt es nur einmal.
+    if (geraet != konto_von(geraet) or reg_id is None or not 32 <= len(geheim) <= 100
+            or not 0 < len(inhalt) <= MAX_KOPPEL_PAKET or zu_oft(("koppeln", geraet), 10)):
+        return fehler(geraet, "Das geht gerade nicht.", "gekoppelt")
+    if abfrage("SELECT 1 FROM zweite WHERE code=?", geraet):
+        return fehler(geraet, "Es gibt schon ein zweites Geraet. Melde es zuerst ab.", "gekoppelt")
+    wartet = koppler.pop(kennung, None)
+    if wartet is None or wartet.done():
+        return fehler(geraet, "Das neue Geraet wartet nicht mehr. Zeig dort einen neuen Code an.",
+                      "gekoppelt")
+    zweites_vergessen(geraet)
+    with db:
+        db.execute("INSERT INTO zweite VALUES (?, ?, ?)", (geraet, hash_von(geheim), reg_id))
+    wartet.set_result(inhalt)
+    senden(geraet, {"typ": "gekoppelt"})
+
+
+def zweites_vergessen(code):
+    """Loescht alles, was nur zum zweiten Geraet gehoert."""
+    geraet = code + ZWEITES
+    with db:
+        db.execute("DELETE FROM zweite WHERE code=?", (code,))
+        db.execute("DELETE FROM schluessel WHERE code=?", (geraet,))
+        db.execute("DELETE FROM briefe WHERE an=? OR von=?", (geraet, geraet))
+        db.execute("DELETE FROM abholer WHERE an=?", (geraet,))
+        db.execute("DELETE FROM anhaenge WHERE von=?", (geraet,))
+    dateien_abgleichen()
+
+
+def geraet_abmelden(geraet, paket):
+    """Das zweite Geraet abmelden. Das koennen beide."""
+    ich = konto_von(geraet)
+    zweites = ich + ZWEITES
+    if not abfrage("SELECT 1 FROM zweite WHERE code=?", ich):
+        return
+    zweites_vergessen(ich)
+    # Ist es online, loescht es jetzt alles. Sonst beim naechsten Anmelden.
+    senden(zweites, {"typ": "abgemeldet"})
+    rauswerfen(zweites)
+    senden(ich, {"typ": "geraet_weg"})
+    betroffene_informieren(ich)
+
+
+def rauswerfen(geraet):
+    if (verbindung := online.pop(geraet, None)) is not None:
+        asyncio.create_task(verbindung.close(WOANDERS_ANGEMELDET, "abgemeldet"))
+
+
+def betroffene_informieren(code):
+    """Alle, die diesem Konto schreiben koennen, und es selbst."""
+    alle = {code, *freunde_von(code)}
+    for gruppe, in abfrage("SELECT gruppe FROM mitglieder WHERE code=?", code):
+        alle |= set(mitglieder_von(gruppe))
+    for einer in alle:
+        liste_senden(einer)
+
+
+async def auf_konto_warten(verbindung, kennung):
+    """Laeuft fuer ein neues Geraet, bis das alte sein Konto schickt."""
+    if not KOPPEL_MUSTER.fullmatch(kennung) or kennung in koppler or len(koppler) >= MAX_KOPPLER:
+        return
+    wartet = koppler[kennung] = asyncio.get_running_loop().create_future()
+    zu = asyncio.ensure_future(verbindung.wait_closed())
+    try:
+        await asyncio.wait({wartet, zu}, timeout=KOPPELN_GEDULD,
+                           return_when=asyncio.FIRST_COMPLETED)
+        if wartet.done():
+            await verbindung.send(json.dumps({"typ": "konto", "inhalt": wartet.result()}))
+    finally:
+        zu.cancel()
+        wartet.cancel()
+        if koppler.get(kennung) is wartet:
+            del koppler[kennung]
 
 
 # --- Was ein angemeldetes Handy tun darf -----------------------------------
@@ -457,21 +605,22 @@ def kontakt_eintragen(a, b):
 def briefe_loeschen(a, b):
     """Wirft alles weg, was zwischen zwei Konten noch unterwegs ist."""
     for von, an in ((a, b), (b, a)):
-        db.execute("DELETE FROM briefe WHERE von=? AND an=?", (von, an))
-        db.execute("DELETE FROM abholer WHERE an=? AND nr IN "
-                   "(SELECT nr FROM anhaenge WHERE von=?)", (an, von))
+        db.execute("DELETE FROM briefe WHERE konto(von)=? AND konto(an)=?", (von, an))
+        db.execute("DELETE FROM abholer WHERE konto(an)=? AND nr IN "
+                   "(SELECT nr FROM anhaenge WHERE konto(von)=?)", (an, von))
 
 
-def anfrage_stellen(ich, paket):
+def anfrage_stellen(geraet, paket):
+    ich = konto_von(geraet)
     ziel = text_holen(paket, "code")
     if zu_oft(("anfrage", ich), MAX_ANFRAGEN):
-        fehler(ich, "Zu viele Anfragen. Warte bitte eine Minute.")
+        fehler(geraet, "Zu viele Anfragen. Warte bitte eine Minute.")
     elif ziel == ich:
-        fehler(ich, "Das ist dein eigener Code.")
+        fehler(geraet, "Das ist dein eigener Code.")
     elif not CODE_MUSTER.fullmatch(ziel) or name_von(ziel) is None:
-        fehler(ich, "Diesen Code gibt es nicht.")
+        fehler(geraet, "Diesen Code gibt es nicht.")
     elif sind_kontakte(ich, ziel):
-        fehler(ich, "Ihr seid schon verbunden.")
+        fehler(geraet, "Ihr seid schon verbunden.")
     elif abfrage("SELECT 1 FROM anfragen WHERE von = ? AND an = ?", ziel, ich):
         # Der andere hat mich auch schon angefragt: Dann passt es sofort.
         kontakt_eintragen(ich, ziel)
@@ -482,15 +631,17 @@ def anfrage_stellen(ich, paket):
         liste_senden(ziel)
 
 
-def anfrage_annehmen(ich, paket):
+def anfrage_annehmen(geraet, paket):
+    ich = konto_von(geraet)
     von = text_holen(paket, "code")
     # Wichtig: Annehmen geht nur, wenn es die Anfrage wirklich gibt.
     if abfrage("SELECT 1 FROM anfragen WHERE von = ? AND an = ?", von, ich):
         kontakt_eintragen(ich, von)
 
 
-def anfrage_loeschen(ich, paket):
+def anfrage_loeschen(geraet, paket):
     """Ablehnen (Eingang) oder zurueckziehen (Ausgang)."""
+    ich = konto_von(geraet)
     anderer = text_holen(paket, "code")
     with db:
         db.execute("DELETE FROM anfragen WHERE (von=? AND an=?) OR (von=? AND an=?)",
@@ -499,7 +650,8 @@ def anfrage_loeschen(ich, paket):
     liste_senden(anderer)
 
 
-def kontakt_entfernen(ich, paket):
+def kontakt_entfernen(geraet, paket):
+    ich = konto_von(geraet)
     anderer = text_holen(paket, "code")
     with db:
         db.execute("DELETE FROM kontakte WHERE (code=? AND freund=?) OR (code=? AND freund=?)",
@@ -516,23 +668,25 @@ def kontakt_entfernen(ich, paket):
     liste_senden(anderer)
 
 
-def name_aendern(ich, paket):
+def name_aendern(geraet, paket):
+    ich = konto_von(geraet)
     name = text_holen(paket, "name")
     if not name_gut(name):
-        return fehler(ich, f"Der Name muss 1 bis {MAX_NAME} normale Zeichen haben.", "name")
+        return fehler(geraet, f"Der Name muss 1 bis {MAX_NAME} normale Zeichen haben.", "name")
     if name != name_von(ich):
         if zu_oft(("name", ich), MAX_NAMEN, TAG):
-            return fehler(ich, f"Den Namen kann man nur {MAX_NAMEN}-mal am Tag aendern.", "name")
+            return fehler(geraet, f"Den Namen kann man nur {MAX_NAMEN}-mal am Tag aendern.", "name")
         with db:
             db.execute("UPDATE konten SET name = ? WHERE code = ?", (name, ich))
         angefragt = [z[0] for z in abfrage("SELECT an FROM anfragen WHERE von = ?", ich)]
         for code in (*freunde_von(ich), *angefragt):
             liste_senden(code)
-    senden(ich, {"typ": "name", "name": name})
+    senden_an_alle(ich, {"typ": "name", "name": name})
 
 
-def blockieren(ich, paket):
+def blockieren(geraet, paket):
     """Der Blockierte erfaehrt davon nichts. Alles sieht aus wie "offline"."""
+    ich = konto_von(geraet)
     anderer = text_holen(paket, "code")
     if anderer == ich or not CODE_MUSTER.fullmatch(anderer):
         return
@@ -546,9 +700,9 @@ def blockieren(ich, paket):
 
 
 def sicherung_merken(ich, paket):
-    """Es gilt immer nur die neueste Sicherung."""
+    """Es gilt immer nur die neueste Sicherung. Machen darf sie das erste Geraet."""
     geheim = text_holen(paket, "geheim")
-    if 32 <= len(geheim) <= 100:
+    if ich == konto_von(ich) and 32 <= len(geheim) <= 100:
         with db:
             db.execute("INSERT OR REPLACE INTO sicherungen VALUES (?, ?)", (ich, hash_von(geheim)))
         senden(ich, {"typ": "sicherung_ok"})
@@ -559,8 +713,9 @@ def sicherung_merken(ich, paket):
 # Nachrichten verschluesselt, entscheidet die Mitgliederliste, die der Chef
 # Ende-zu-Ende-verschluesselt verschickt. Der Server kann also niemanden
 # heimlich in eine Gruppe setzen.
-def gruppe_setzen(ich, paket):
+def gruppe_setzen(geraet, paket):
     """Der Chef legt eine Gruppe an oder aendert, wer dabei ist."""
+    ich = konto_von(geraet)
     nummer, nr, codes = text_holen(paket, "id"), zahl_holen(paket, "nr"), paket.get("mitglieder")
     if (not GRUPPEN_MUSTER.fullmatch(nummer) or nr is None or not isinstance(codes, list)
             or len(codes) > MAX_MITGLIEDER
@@ -572,10 +727,10 @@ def gruppe_setzen(ich, paket):
     if gruppe and (gruppe[0][0] != ich or (gruppe[0][1] == nr and alt == neu)):
         return  # nicht der Chef, oder es hat sich nichts geaendert
     if len(neu) > MAX_MITGLIEDER or zu_oft(("gruppe", ich), MAX_GRUPPEN_AENDERN):
-        return fehler(ich, "Die Gruppe konnte nicht geaendert werden.")
+        return fehler(geraet, "Die Gruppe konnte nicht geaendert werden.")
     if not gruppe and abfrage(
             "SELECT COUNT(*) FROM gruppen WHERE chef=?", ich)[0][0] >= MAX_GRUPPEN:
-        return fehler(ich, "Du hast schon zu viele Gruppen.")
+        return fehler(geraet, "Du hast schon zu viele Gruppen.")
 
     def anfangs(code):
         if code == ich:
@@ -594,7 +749,8 @@ def gruppe_setzen(ich, paket):
         liste_senden(code)
 
 
-def gruppe_beitreten(ich, paket):
+def gruppe_beitreten(geraet, paket):
+    ich = konto_von(geraet)
     nummer = text_holen(paket, "id")
     with db:
         neu = db.execute("UPDATE mitglieder SET stand=? WHERE gruppe=? AND code=? AND stand=?",
@@ -604,8 +760,9 @@ def gruppe_beitreten(ich, paket):
             liste_senden(code)
 
 
-def gruppe_verlassen(ich, paket):
+def gruppe_verlassen(geraet, paket):
     """Austreten oder ablehnen. Geht der Chef, ist die Gruppe aufgeloest."""
+    ich = konto_von(geraet)
     nummer = text_holen(paket, "id")
     betroffen = mitglieder_von(nummer)
     with db:
@@ -634,7 +791,7 @@ SORTEN = {
 
 
 def schluessel_ablegen(ich, paket):
-    """Nimmt neue oeffentliche Schluessel eines Kontos an."""
+    """Nimmt neue oeffentliche Schluessel eines Geraets an."""
     neu = []
     for sorte, (laenge, unterschrieben, _) in SORTEN.items():
         liste = paket.get(sorte, [])
@@ -650,6 +807,7 @@ def schluessel_ablegen(ich, paket):
                 return
             felder = ("id", "schluessel", "unterschrift") if unterschrieben else ("id", "schluessel")
             neu.append((ich, sorte, nummer, json.dumps({f: eintrag[f] for f in felder})))
+    kannte_es = hat_zweites(konto_von(ich))
     with db:
         for sorte, (_, _, einmal) in SORTEN.items():
             if not einmal and any(n[1] == sorte for n in neu):
@@ -660,17 +818,24 @@ def schluessel_ablegen(ich, paket):
                 "DELETE FROM schluessel WHERE code=? AND sorte=? AND id NOT IN "
                 "(SELECT id FROM schluessel WHERE code=? AND sorte=? ORDER BY id DESC LIMIT ?)",
                 (ich, sorte, ich, sorte, MAX_VORRAT))
+    code = konto_von(ich)
+    if ich != code and not kannte_es:
+        betroffene_informieren(code)  # Ab jetzt koennen ihm alle schreiben.
 
 
 def buendel_geben(ich, paket):
     """Gibt die Schluessel heraus, mit denen man jemandem erstmals schreibt."""
     code = text_holen(paket, "code")
-    if not darf_schreiben(ich, code) or zu_oft(("buendel", ich), MAX_BUENDEL):
+    if not darf_an_geraet(ich, code) or zu_oft(("buendel", ich), MAX_BUENDEL):
         senden(ich, {"typ": "buendel", "code": code, "ok": False})
         return
     antwort = {"typ": "buendel", "code": code}
+    # Beide Geraete haben dieselbe Identitaet, aber eine eigene Nummer.
     antwort["identitaet"], antwort["reg_id"] = abfrage(
-        "SELECT identitaet, reg_id FROM konten WHERE code=?", code)[0]
+        "SELECT identitaet, reg_id FROM konten WHERE code=?", konto_von(code))[0]
+    if code != konto_von(code):
+        antwort["reg_id"] = abfrage(
+            "SELECT reg_id FROM zweite WHERE code=?", konto_von(code))[0][0]
     with db:
         for sorte, (_, _, einmal) in SORTEN.items():
             zeilen = abfrage(
@@ -688,7 +853,7 @@ def buendel_geben(ich, paket):
 
 
 def vorrat_melden(code):
-    """Sagt einem Konto, wie viele Einmal-Schluessel noch da sind."""
+    """Sagt einem Geraet, wie viele Einmal-Schluessel noch da sind."""
     def anzahl(sorte):
         return abfrage(
             "SELECT COUNT(*) FROM schluessel WHERE code=? AND sorte=?", code, sorte)[0][0]
@@ -706,7 +871,7 @@ def nachricht_annehmen(ich, paket):
     geloescht. So geht bei einem Verbindungsabbruch nichts verloren.
     """
     nummer = text_holen(paket, "id")
-    if not 0 < len(nummer) <= 40:
+    if not 0 < len(nummer) <= 50:
         return
 
     def ablehnen(grund):
@@ -718,18 +883,20 @@ def nachricht_annehmen(ich, paket):
     frist = zahl_holen(paket, "frist")
     if art not in (2, 3) or frist is None or not 0 < len(inhalt) <= MAX_INHALT:
         return ablehnen("Ungueltige Nachricht.")
-    if not darf_schreiben(ich, an):
+    if not darf_an_geraet(ich, an):
         return ablehnen("Ihr seid nicht verbunden.")
     if zu_oft(("nachricht", ich), MAX_NACHRICHTEN):
         return ablehnen("Zu viele Nachrichten. Warte bitte eine Minute.")
     # Von Blockierten kommt nur an, was fuer eine gemeinsame Gruppe sein kann.
     # Ob es das wirklich ist, sieht erst die App. Sonst bleibt ein leerer Brief
     # liegen, damit es fuer den Absender wie "offline" aussieht.
-    if hat_blockiert(an, ich) and not in_einer_gruppe(ich, an):
+    a, b = konto_von(ich), konto_von(an)
+    if hat_blockiert(b, a) and not in_einer_gruppe(a, b):
         inhalt = ""
     # Schon da? Dann hat die App nach einem Abbruch noch einmal gesendet.
     if not abfrage("SELECT 1 FROM briefe WHERE von=? AND id=?", ich, nummer):
-        if abfrage("SELECT COUNT(*) FROM briefe WHERE von=? AND an=?", ich, an)[0][0] >= MAX_BRIEFE:
+        wartend = abfrage("SELECT COUNT(*) FROM briefe WHERE von=? AND an=?", ich, an)[0][0]
+        if wartend >= (MAX_BRIEFE_EIGENE if a == b else MAX_BRIEFE):
             return ablehnen("Der Briefkasten ist voll.")
         ablauf = time.time() + min(frist, MAX_FRIST)
         with db:
@@ -756,31 +923,37 @@ def nachricht_erhalten(ich, paket):
     if zeilen:
         with db:
             db.execute("DELETE FROM briefe WHERE nr=?", (nr,))
-        senden(zeilen[0][0], {"typ": "zugestellt", "id": zeilen[0][1]})
+        # Auch sein anderes Geraet zeigt diese Nachricht.
+        senden_an_alle(konto_von(zeilen[0][0]), {"typ": "zugestellt", "id": zeilen[0][1]})
 
 
 def nachricht_kuerzen(ich, paket):
     """Der Absender will, dass etwas frueher verschwindet. Laenger geht nie."""
-    nummer, frist = text_holen(paket, "id"), zahl_holen(paket, "frist")
+    # Jeder Empfaenger hat einen eigenen Brief: "Nachricht" oder "Nachricht.Geraet".
+    nummer, frist = text_holen(paket, "id").split(".")[0], zahl_holen(paket, "frist")
     if frist is None or zu_oft(("kuerzen", ich), MAX_NACHRICHTEN):
         return
     ablauf = time.time() + frist
     with db:
-        db.execute("UPDATE briefe SET ablauf = MIN(ablauf, ?) WHERE von=? AND id=?",
-                   (ablauf, ich, nummer))
-        # In einer Gruppe heisst der Brief "Nachricht.Empfaenger".
-        db.execute("UPDATE anhaenge SET ablauf = MIN(ablauf, ?) WHERE von=? AND id=?",
-                   (ablauf, ich, nummer.split(".")[0]))
+        db.execute("UPDATE briefe SET ablauf = MIN(ablauf, ?) "
+                   "WHERE konto(von)=? AND substr(id || '.', 1, ?)=?",
+                   (ablauf, konto_von(ich), len(nummer) + 1, nummer + "."))
+        db.execute("UPDATE anhaenge SET ablauf = MIN(ablauf, ?) WHERE konto(von)=? AND id=?",
+                   (ablauf, konto_von(ich), nummer))
 
 
-def briefkasten_leeren(code):
-    """Nach dem Anmelden: Was wartet auf mich, was von mir ist noch da?"""
-    abgelaufene_loeschen()
-    eigene = [z[0] for z in abfrage("SELECT id FROM briefe WHERE von=?", code)]
-    senden(code, {"typ": "wartend", "ids": eigene})
+def wartende_melden(geraet):
+    """Nach dem Anmelden: Was von meinem Konto ist noch nicht abgeholt?"""
+    ids = [z[0] for z in abfrage("SELECT id FROM briefe WHERE konto(von)=?", konto_von(geraet))]
+    senden(geraet, {"typ": "wartend", "ids": ids})
+
+
+def briefkasten_leeren(geraet, eigene):
+    """Was wartet auf mich? Entweder vom eigenen anderen Geraet oder von anderen."""
     for brief in abfrage(
-            "SELECT nr, von, art, inhalt FROM briefe WHERE an=? AND inhalt != '' ORDER BY nr", code):
-        brief_senden(code, *brief)
+            "SELECT nr, von, art, inhalt FROM briefe WHERE an=? AND inhalt != '' "
+            "AND (konto(von)=?) = ? ORDER BY nr", geraet, konto_von(geraet), int(eigene)):
+        brief_senden(geraet, *brief)
 
 
 def abgelaufene_loeschen():
@@ -833,9 +1006,9 @@ def datei_anlegen(ich, paket):
     frist = zahl_holen(paket, "frist")
     if stuecke is None or stuecke > MAX_STUECKE or frist is None:
         return ablehnen("Der Anhang ist zu gross.")
-    if not isinstance(an, list) or len(an) > MAX_MITGLIEDER:
+    if not isinstance(an, list) or len(an) > 2 * MAX_MITGLIEDER:
         return ablehnen("Ungueltiger Anhang.")
-    empfaenger = {a for a in an if isinstance(a, str) and darf_schreiben(ich, a)}
+    empfaenger = {a for a in an if isinstance(a, str) and darf_an_geraet(ich, a)}
     if not empfaenger:
         return ablehnen("Ihr seid nicht verbunden.")
     # Schon angefangen? Dann nach dem letzten ganzen Stueck weitermachen.
@@ -856,7 +1029,9 @@ def datei_anlegen(ich, paket):
             nr = db.execute(
                 "INSERT INTO anhaenge (von, id, stuecke, ablauf) VALUES (?,?,?,?)",
                 (ich, nummer, stuecke, time.time() + min(frist, MAX_FRIST))).lastrowid
-            db.executemany("INSERT INTO abholer VALUES (?, ?)", [(nr, a) for a in empfaenger])
+    with db:  # Ein neues Geraet kann auch spaeter noch dazukommen.
+        db.executemany("INSERT OR IGNORE INTO abholer VALUES (?, ?)",
+                       [(nr, a) for a in empfaenger])
     senden(ich, {"typ": "datei_ok", "id": nummer, "ab": stuecke_da(nr)})
 
 
@@ -956,7 +1131,10 @@ async def putzen():
         await asyncio.sleep(15)
 
 
-def konto_loeschen(ich, paket):
+def konto_loeschen(geraet, paket):
+    ich = konto_von(geraet)
+    if geraet != ich:
+        return  # Das zweite Geraet kann sich nur abmelden.
     freunde = freunde_von(ich)
     betroffen = [z[0] for z in abfrage(
         "SELECT an FROM anfragen WHERE von = ? UNION SELECT von FROM anfragen WHERE an = ?",
@@ -969,10 +1147,11 @@ def konto_loeschen(ich, paket):
             austreten(ich, gruppe)
         db.execute("DELETE FROM anfragen WHERE von = ? OR an = ?", (ich, ich))
         db.execute("DELETE FROM kontakte WHERE code = ? OR freund = ?", (ich, ich))
-        db.execute("DELETE FROM briefe WHERE von = ? OR an = ?", (ich, ich))
-        db.execute("DELETE FROM anhaenge WHERE von = ?", (ich,))
-        db.execute("DELETE FROM abholer WHERE an = ?", (ich,))
-        db.execute("DELETE FROM schluessel WHERE code = ?", (ich,))
+        db.execute("DELETE FROM briefe WHERE konto(von) = ? OR konto(an) = ?", (ich, ich))
+        db.execute("DELETE FROM anhaenge WHERE konto(von) = ?", (ich,))
+        db.execute("DELETE FROM abholer WHERE konto(an) = ?", (ich,))
+        db.execute("DELETE FROM schluessel WHERE konto(code) = ?", (ich,))
+        db.execute("DELETE FROM zweite WHERE code = ?", (ich,))
         db.execute("DELETE FROM chefs WHERE code = ?", (ich,))
         db.execute("DELETE FROM blockiert WHERE wer = ? OR wen = ?", (ich, ich))
         db.execute("DELETE FROM sicherungen WHERE code = ?", (ich,))
@@ -980,6 +1159,8 @@ def konto_loeschen(ich, paket):
         db.execute("DELETE FROM konten WHERE code = ?", (ich,))
     dateien_abgleichen()
     senden(ich, {"typ": "konto_geloescht"})
+    senden(ich + ZWEITES, {"typ": "abgemeldet"})
+    rauswerfen(ich + ZWEITES)
     for code in {*freunde, *betroffen}:
         liste_senden(code)
     melden("  Ein Konto wurde geloescht")
@@ -1007,6 +1188,8 @@ AKTIONEN = {
     "datei_holen": datei_holen,
     "datei_fertig": datei_fertig,
     "update_holen": update_holen,
+    "geraet_koppeln": geraet_koppeln,
+    "geraet_abmelden": geraet_abmelden,
     "konto_loeschen": konto_loeschen,
 }
 
@@ -1047,7 +1230,8 @@ async def anmelden(verbindung):
             fingerabdruck, chef = einladung
             with db:
                 db.execute("DELETE FROM einladungen WHERE hash = ?", (fingerabdruck,))
-                db.execute("INSERT INTO konten VALUES (?, ?, ?, ?, ?)",
+                db.execute("INSERT INTO konten (code, geheim_hash, name, identitaet, reg_id) "
+                           "VALUES (?, ?, ?, ?, ?)",
                            (code, hash_von(geheim), name, text_holen(paket, "identitaet"), reg_id))
                 if chef:
                     db.execute("INSERT INTO chefs VALUES (?)", (code,))
@@ -1070,24 +1254,41 @@ async def anmelden(verbindung):
                 db.execute("UPDATE konten SET geheim_hash = ? WHERE code = ?",
                            (hash_von(geheim), code))
                 db.execute("DELETE FROM schluessel WHERE code = ?", (code,))
-            if (alte := online.pop(code, None)) is not None:
-                asyncio.create_task(alte.close(WOANDERS_ANGEMELDET, "umgezogen"))
+            # Vielleicht wurde das Handy gestohlen, und der Dieb hat ein zweites
+            # Geraet gekoppelt. Darum gilt auch das nicht mehr.
+            zweites_vergessen(code)
+            for geraet in geraete_von(code):
+                rauswerfen(geraet)
             await verbindung.send(json.dumps(
                 {"typ": "konto", "code": code, "name": name_von(code)}))
         return None
 
+    if typ == "koppeln":
+        await auf_konto_warten(verbindung, text_holen(paket, "id"))
+        return None
+
     if typ == "anmelden":
         code = text_holen(paket, "code")
-        zeilen = abfrage("SELECT geheim_hash FROM konten WHERE code = ?", code)
+        tabelle = "zweite" if code == konto_von(code) + ZWEITES else "konten"
+        zeilen = abfrage(f"SELECT geheim_hash FROM {tabelle} WHERE code = ?",
+                         konto_von(code) if tabelle == "zweite" else code)
         # compare_digest vergleicht immer gleich langsam. So verraet die
         # Dauer nicht, wie viel vom Geheimnis schon richtig war.
         if zeilen and hmac.compare_digest(zeilen[0][0], hash_von(geheim)):
+            versteht_merken(konto_von(code), paket.get("zweite") is True)
             return code
         await ablehnen("Der Server kennt dieses Konto nicht.", art="konto")
         return None
 
     await ablehnen("Bitte zuerst anmelden.")
     return None
+
+
+def versteht_merken(code, wert):
+    """Kommt diese App mit zweiten Geraeten zurecht? Aendert sich nur beim Update."""
+    if wert and not versteht_zweite(code):
+        with db:
+            db.execute("UPDATE konten SET versteht = 1 WHERE code = ?", (code,))
 
 
 def herkunft(verbindung):
@@ -1099,57 +1300,63 @@ def herkunft(verbindung):
 
 
 async def verbindung_bearbeiten(verbindung):
-    """Laeuft einmal fuer JEDES verbundene Handy."""
-    code = None
+    """Laeuft einmal fuer JEDES verbundene Geraet."""
+    geraet = None
     woher = herkunft(verbindung)
     if unbekannte[woher] >= MAX_UNBEKANNTE:
         return
     try:
         unbekannte[woher] += 1
         try:
-            code = await anmelden(verbindung)
+            geraet = await anmelden(verbindung)
         finally:
             unbekannte[woher] -= 1
             if not unbekannte[woher]:
                 del unbekannte[woher]
-        if code is None:
+        if geraet is None:
             return
 
-        alte = online.get(code)
-        online[code] = verbindung
+        code = konto_von(geraet)
+        alte = online.get(geraet)
+        online[geraet] = verbindung
         if alte is not None:
-            # Pro Konto nur eine Verbindung: Die neue gewinnt.
+            # Pro Geraet nur eine Verbindung: Die neue gewinnt.
             asyncio.create_task(alte.close(WOANDERS_ANGEMELDET, "woanders angemeldet"))
         melden(f"+ {name_von(code)} ist da ({len(online)} online)")
 
-        senden(code, {"typ": "willkommen", "name": name_von(code), "chef": darf_einladen(code)})
+        senden(geraet, {"typ": "willkommen", "name": name_von(code), "chef": darf_einladen(code)})
+        abgelaufene_loeschen()
+        # Zuerst, was mein anderes Geraet inzwischen getan hat. Sonst versteht die
+        # App die Liste falsch, zum Beispiel eine Gruppe, die sie nicht kennt.
+        briefkasten_leeren(geraet, eigene=True)
         liste_senden(code)
-        vorrat_melden(code)
-        briefkasten_leeren(code)
-        update_melden(code)
+        vorrat_melden(geraet)
+        wartende_melden(geraet)
+        briefkasten_leeren(geraet, eigene=False)
+        update_melden(geraet)
         for freund in freunde_von(code):
             liste_senden(freund)
 
         async for roh in verbindung:
-            if online.get(code) is not verbindung:
+            if online.get(geraet) is not verbindung:
                 break
             paket = paket_lesen(roh) or {}
             typ = paket.get("typ")
             aktion = AKTIONEN.get(typ) if isinstance(typ, str) else None
             if aktion is None:
                 if isinstance(typ, str):  # eine neuere App
-                    fehler(code, "Das kann der Server noch nicht. Er braucht ein Update.",
+                    fehler(geraet, "Das kann der Server noch nicht. Er braucht ein Update.",
                            typ[:20])
                 continue
-            aktion(code, paket)
-            if typ == "konto_loeschen":
-                break
+            aktion(geraet, paket)
+            if name_von(code) is None:
+                break  # Das Konto ist geloescht.
     except ConnectionClosed:
         pass  # Handy weg, z. B. WLAN aus. Das ist normal.
     finally:
         # Nur austragen, wenn wir nicht schon ersetzt wurden.
-        if code is not None and online.get(code) is verbindung:
-            del online[code]
+        if geraet is not None and online.get(geraet) is verbindung:
+            del online[geraet]
             melden(f"- {name_von(code) or 'Geloeschtes Konto'} ist weg ({len(online)} online)")
             for freund in freunde_von(code):
                 liste_senden(freund)

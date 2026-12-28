@@ -129,7 +129,7 @@ class Uebertragung {
 
   Future<void> holen(String chat, Nachricht n) async {
     final anhang = n.anhang;
-    final von = n.von ?? chat;
+    final von = n.quelle ?? n.von ?? chat;
     final name = '$von/${n.id}';
     if (anhang == null || anhang.da || _runter.containsKey(name)) return;
     final da = _dateien.vorhanden(chat, n.id);

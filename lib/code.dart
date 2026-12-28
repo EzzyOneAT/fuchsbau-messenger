@@ -2,6 +2,13 @@
 /// weil man sie beim Abtippen leicht verwechselt.
 const codeZeichen = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 
+/// Zu einem Konto gehören höchstens zwei Geräte. Das erste heißt wie das Konto,
+/// das zweite „FUX-7K2M-9QXD-4TRW-H6PA/2“.
+String zweitesVon(String code) => '$code/2';
+
+/// Zu welchem Konto ein Gerät gehört.
+String kontoVon(String geraet) => geraet.split('/').first;
+
 /// Bringt eine Eingabe in die Form „FUX-7K2M-9QXD-4TRW-H6PA“.
 /// Kleinbuchstaben, Leerzeichen und fehlende Striche sind egal.
 /// Gibt null zurück, wenn es kein gültiger Code sein kann.

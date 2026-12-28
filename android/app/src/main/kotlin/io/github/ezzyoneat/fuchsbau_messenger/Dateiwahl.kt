@@ -21,6 +21,7 @@ object Dateiwahl {
     private val ARTEN = mapOf(
         "pdf" to "application/pdf",
         "docx" to "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "xlsx" to "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
 
     private var frage: MethodChannel.Result? = null

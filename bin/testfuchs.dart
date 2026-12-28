@@ -95,6 +95,7 @@ class Testfuchs {
   final WebSocket socket;
   final Directory ordner;
   final namen = <String, String>{};
+  Set<String> zweite = {}; // Kontakte mit zwei Geräten
   final buendel = <String, Completer<Map<String, dynamic>>>{};
   String? partner; // Code eines Kontakts oder Nummer einer Gruppe
 
@@ -108,6 +109,7 @@ class Testfuchs {
       schreiben([an], (_) => postfach.stillSchicken(gruppe, an, inhalt)),
     ),
     melden: (text) => stdout.writeln('  * $text'),
+    warten: () async {},
   );
 
   void senden(Map<String, dynamic> paket) => socket.add(jsonEncode(paket));
@@ -156,7 +158,7 @@ class Testfuchs {
   }
 
   Future<void> laufen(String geheim) async {
-    senden({'typ': 'anmelden', 'code': krypto.code, 'geheim': geheim});
+    senden({'typ': 'anmelden', 'code': krypto.code, 'geheim': geheim, 'zweite': true});
     kopf();
 
     final eingabe = stdin
@@ -195,6 +197,10 @@ class Testfuchs {
           );
           if (echt) namen[code] = k['name'] as String;
         }
+        zweite = {
+          for (final k in (p['kontakte'] as List).cast<Map<String, dynamic>>())
+            if (k['zweites'] == true) k['code'] as String,
+        };
         await pflege.liste(p['gruppen'] as List);
         if (!namen.containsKey(partner) && postfach.gruppen[partner ?? ''] == null) {
           partner = namen.keys.firstOrNull;
@@ -239,7 +245,7 @@ class Testfuchs {
         von,
         p['art'] as int,
         base64Decode(p['inhalt'] as String),
-        istKontakt: namen.containsKey(von),
+        istKontakt: namen.containsKey(kontoVon(von)),
       );
       if (nachricht != null) {
         partner = chat;
@@ -301,7 +307,7 @@ class Testfuchs {
     Future<List<Umschlag>> Function(List<String> an) verschluesseln,
   ) async {
     try {
-      for (final code in an) {
+      for (final code in [...an, ...an.where(zweite.contains).map(zweitesVon)]) {
         if (await krypto.hatSitzung(code)) continue;
         final wartet = buendel[code] = Completer();
         senden({'typ': 'buendel', 'code': code});

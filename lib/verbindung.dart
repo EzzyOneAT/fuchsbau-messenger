@@ -5,7 +5,6 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import 'bild_saeubern.dart';
-import 'blockliste.dart';
 import 'code.dart';
 import 'dateien.dart';
 import 'dokument.dart';
@@ -14,6 +13,7 @@ import 'gruppe.dart';
 import 'gruppenpflege.dart';
 import 'krypto/krypto.dart';
 import 'krypto/tresor.dart';
+import 'koppelung.dart';
 import 'leitung.dart';
 import 'link.dart';
 import 'modelle.dart';
@@ -48,7 +48,6 @@ class Verbindung extends ChangeNotifier {
   Postfach? _postfach;
   Uebertragung? _uebertragung;
   Gruppenpflege? _pflege;
-  Blockliste? _blockliste;
   WebSocket? _socket;
 
   // Zählt hoch, sobald neu gestartet oder gestoppt wird. Eine alte Schleife
@@ -76,10 +75,20 @@ class Verbindung extends ChangeNotifier {
   /// Speichert das Konto, wenn der Server einen neuen Namen meldet.
   Future<void> Function(Konto konto)? kontoSpeichern;
 
+  /// Dieses (zweite) Gerät gehört nicht mehr zum Konto: alles löschen.
+  Future<void> Function()? abgemeldet;
+
   List<Kontakt> kontakte = []; // ohne blockierte
   Set<String> _alleKontakte = {}; // Codes, auch von blockierten
   List<Kontakt> anfragen = []; // von anderen an mich
   List<String> gesendet = []; // Codes, die ich angefragt habe
+
+  // Von Kontakten und Mitgliedern meiner Gruppen, laut Server:
+  Set<String> _zweite = {}; // Die haben ein zweites Gerät ...
+  Set<String> _versteht = {}; // ... und deren App kennt zweite Geräte.
+
+  /// Ist mein anderes Gerät angemeldet? Es muss dafür nicht online sein.
+  bool anderesDa = false;
 
   String? _offenerChat;
 
@@ -194,7 +203,6 @@ class Verbindung extends ChangeNotifier {
     if (_krypto != krypto) {
       _krypto = krypto;
       final postfach = _postfach = Postfach(krypto, uhr: _uhr);
-      _blockliste = Blockliste(krypto.tresor);
       _uebertragung = Uebertragung(postfach, _senden);
       _pflege = Gruppenpflege(
         postfach,
@@ -202,7 +210,9 @@ class Verbindung extends ChangeNotifier {
         schicken: (an, gruppe, inhalt) => unawaited(_still(an,
             (postfach) => postfach.stillSchicken(gruppe, an, inhalt))),
         melden: _meldungen.add,
+        warten: () => _sendeKette,
       );
+      postfach.abgleich.faellig = _standSchicken;
     }
     _putzTimer ??= Timer.periodic(const Duration(seconds: 1), (_) => _putzen());
     kontoUnbekannt = false;
@@ -226,7 +236,7 @@ class Verbindung extends ChangeNotifier {
     verbunden = false;
     _uebertragung?.zuruecksetzen();
     _pflege?.zuruecksetzen();
-    _blockliste?.zuruecksetzen();
+    _postfach?.blockliste.zuruecksetzen();
     updater.zuruecksetzen();
     for (final wartet in _antworten.values) {
       wartet.complete(null);
@@ -251,11 +261,13 @@ class Verbindung extends ChangeNotifier {
     _postfach = null;
     _uebertragung = null;
     _pflege = null;
-    _blockliste = null;
     kontakte = [];
     _alleKontakte = {};
     anfragen = [];
     gesendet = [];
+    _zweite = {};
+    _versteht = {};
+    anderesDa = false;
     darfEinladen = false;
     _gesehen.clear();
     beenden();
@@ -294,7 +306,8 @@ class Verbindung extends ChangeNotifier {
   /// Verbindet einmal und wartet, bis die Verbindung endet.
   Future<void> _eineVerbindung(int lauf) async {
     final konto = _konto;
-    if (konto == null) return;
+    final krypto = _krypto;
+    if (konto == null || krypto == null) return;
 
     final WebSocket socket;
     try {
@@ -312,7 +325,12 @@ class Verbindung extends ChangeNotifier {
 
     fremderServer = false;
     _socket = socket;
-    _senden({'typ': 'anmelden', 'code': konto.code, 'geheim': konto.geheim});
+    _senden({
+      'typ': 'anmelden',
+      'code': krypto.geraet,
+      'geheim': konto.geheim,
+      'zweite': true, // Diese App kennt zweite Geräte.
+    });
     try {
       // Läuft so lange, bis die Verbindung geschlossen wird.
       await for (final roh in socket) {
@@ -344,12 +362,10 @@ class Verbindung extends ChangeNotifier {
     final postfach = _postfach;
     final uebertragung = _uebertragung;
     final pflege = _pflege;
-    final blockliste = _blockliste;
     if (krypto == null ||
         postfach == null ||
         uebertragung == null ||
-        pflege == null ||
-        blockliste == null) {
+        pflege == null) {
       return;
     }
     try {
@@ -362,10 +378,10 @@ class Verbindung extends ChangeNotifier {
         case 'name':
           await _nameUebernehmen(paket['name'] as String);
           _antworten.remove('name')?.complete(paket);
-        case 'einladung' || 'sicherung_ok':
+        case 'einladung' || 'sicherung_ok' || 'gekoppelt':
           _antworten.remove(paket['typ'])?.complete(paket);
         case 'liste':
-          await _listeUebernehmen(paket, krypto, postfach, pflege, blockliste);
+          await _listeUebernehmen(paket, krypto, postfach, pflege);
         case 'vorrat':
           final neue = await krypto.schluesselNachfuellen(
             einmal: paket['einmal'] as int,
@@ -424,8 +440,15 @@ class Verbindung extends ChangeNotifier {
           );
         case 'update_weg':
           updater.weg();
+        case 'abgemeldet':
+          await _abgemeldet(krypto);
+        case 'geraet_weg':
+          anderesDa = false;
+          await postfach.gekoppeltSetzen(null);
+          _meldungen.add('Dein zweites Gerät ist abgemeldet.');
         case 'fehler':
           if (paket['art'] == 'konto') {
+            if (krypto.istZweites) return await _abgemeldet(krypto);
             kontoUnbekannt = true;
             angehalten = true;
           }
@@ -439,6 +462,14 @@ class Verbindung extends ChangeNotifier {
     }
   }
 
+  /// Nur ein zweites Gerät lässt sich vom Server abmelden. Auf dem ersten ist
+  /// das einzige Exemplar von allem.
+  Future<void> _abgemeldet(Krypto krypto) async {
+    if (!krypto.istZweites) return;
+    angehalten = true;
+    await abgemeldet?.call();
+  }
+
   /// Nur melden, wenn wirklich niemand die Nachricht bekommen hat.
   Future<void> _abgelehnt(Postfach postfach, String id, Object? grund) async {
     final n = await postfach.rueckmeldung(id, Stand.abgelehnt);
@@ -450,8 +481,8 @@ class Verbindung extends ChangeNotifier {
     Krypto krypto,
     Postfach postfach,
     Gruppenpflege pflege,
-    Blockliste blockliste,
   ) async {
+    final blockliste = postfach.blockliste;
     final neu = <Kontakt>[];
     for (final eintrag in paket['kontakte'] as List) {
       final daten = eintrag as Map<String, dynamic>;
@@ -485,6 +516,7 @@ class Verbindung extends ChangeNotifier {
     for (final k in kontakte) {
       if (k.geprueft) await postfach.nameMerken(k.code, k.name);
     }
+    await _geraeteMerken(paket, krypto);
     await pflege.liste(paket['gruppen'] as List);
     await pflege.umbenennen({
       krypto.code: Gruppe.saubererName(meinName, 20),
@@ -499,6 +531,42 @@ class Verbindung extends ChangeNotifier {
     }
     await _nachUmzug(krypto.tresor);
     _verteilen();
+    // Vorher schon alle Sitzungen beginnen: Eine Lesebestätigung wartet nicht
+    // erst auf Schlüssel vom Server.
+    for (final code in {if (krypto.istZweites) ..._versteht, ..._zweite}) {
+      if (krypto.sitzungDa(code) &&
+          (!_zweite.contains(code) || krypto.sitzungDa(zweitesVon(code)))) {
+        continue;
+      }
+      unawaited(_still(code, (_) async => const []));
+    }
+    if (postfach.frischGekoppelt) unawaited(_allesHinueber());
+    _standSchicken();
+  }
+
+  /// Wer hat zwei Geräte? Lügt der Server, kommt am zweiten nur nichts an:
+  /// Eigene Schlüssel kann er dort nicht unterschieben, weil sie mit der
+  /// Identität des Kontakts unterschrieben sein müssen.
+  Future<void> _geraeteMerken(Map<String, dynamic> paket, Krypto krypto) async {
+    final alle = [
+      ...(paket['kontakte'] as List).cast<Map<String, dynamic>>(),
+      for (final g in (paket['gruppen'] as List).cast<Map<String, dynamic>>())
+        ...(g['mitglieder'] as List).cast<Map<String, dynamic>>(),
+    ];
+    Set<String> mit(String was) => {
+          for (final e in alle)
+            if (e[was] == true && !binIch(e['code'] as String)) e['code'] as String,
+        };
+    _versteht = mit('versteht');
+    _zweite = mit('zweites');
+    anderesDa = krypto.istZweites || paket['zweites'] == true;
+    final weg = [
+      for (final e in alle)
+        if (e['zweites'] != true && !binIch(e['code'] as String))
+          zweitesVon(e['code'] as String),
+    ].where(krypto.sitzungDa).toList();
+    if (weg.isEmpty) return;
+    await krypto.tresor.transaktion(() async => weg.forEach(krypto.sitzungVergessen));
   }
 
   /// Auf einem neuen Gerät gibt es noch keine Sitzungen. Die anderen würden
@@ -522,16 +590,20 @@ class Verbindung extends ChangeNotifier {
     Uebertragung uebertragung,
     Gruppenpflege pflege,
   ) async {
-    final von = paket['von'] as String;
+    final geraet = paket['von'] as String;
+    final von = kontoVon(geraet);
+    if (geraet != von && geraet != zweitesVon(von)) return;
+    // Ohne gekoppeltes Gerät schreibe ich mir nicht selbst.
+    final eigenes = binIch(von) && postfach.zuZweit;
     final inhalt = paket['inhalt'] as String;
     final art = paket['art'] as int;
     final istKontakt = kontakt(von) != null;
     // Hinweise zu Fremden aus einer Gruppe erscheinen in der Gruppe.
-    final ort = istKontakt ? von : postfach.gruppen.gemeinsame(von)?.id;
+    final ort = eigenes || istKontakt ? von : postfach.gruppen.gemeinsame(von)?.id;
     if (ort == null) return;
     try {
       final (eingang, neu, chat) = await postfach.empfangen(
-        von,
+        geraet,
         art,
         base64Decode(inhalt),
         istKontakt: istKontakt,
@@ -547,6 +619,17 @@ class Verbindung extends ChangeNotifier {
           );
         case Eingang.gruppe:
           await pflege.abgleichen();
+        case Eingang.eigenes || Eingang.stand:
+          for (final id in postfach.aufgeloest.toList()) {
+            await postfach.gruppeVergessen(id);
+          }
+          postfach.aufgeloest.clear();
+          if (postfach.gebeten) {
+            postfach.gebeten = false;
+            unawaited(_anAnderes(_alles));
+          }
+          await uebertragung.fehlendeHolen();
+          if (eingang == Eingang.stand) await pflege.abgleichen();
         case Eingang.gruppenBitte:
           pflege.gebeten(von, chat);
         case Eingang.frist:
@@ -572,8 +655,8 @@ class Verbindung extends ChangeNotifier {
       postfach.hinweis(ort, fehler.text);
       // Haben wir gar keine Sitzung (mehr), beginnen wir eine neue. Nicht
       // darauf warten: Die Schlüssel dafür kommen über dieselbe Verbindung.
-      if (!await krypto.hatSitzung(von)) {
-        unawaited(_still(von, (postfach) => postfach.neustart(von)));
+      if (!await krypto.hatSitzung(geraet)) {
+        unawaited(_still(geraet, (postfach) => postfach.neustart(geraet)));
       }
     }
     // Erst jetzt darf der Server sie löschen. Ging das Speichern schief,
@@ -604,6 +687,9 @@ class Verbindung extends ChangeNotifier {
     _putzt = true;
     try {
       final weg = await postfach.aufraeumen();
+      if (verbunden && await postfach.dabeiMerken()) {
+        unawaited(_anAnderes((p) => p.anAnderes({'art': 'stand_bitte'})));
+      }
       // Auch die Restzeiten im offenen Chat erneuern: alle 20 Sekunden, in der
       // letzten Minute einer Nachricht jede Sekunde.
       _sekunden = (_sekunden + 1) % 20;
@@ -910,9 +996,10 @@ class Verbindung extends ChangeNotifier {
   // Blockieren
   // ---------------------------------------------------------------
 
-  List<({String code, String name})> get blockierte => _blockliste?.alle ?? const [];
+  List<({String code, String name})> get blockierte =>
+      _postfach?.blockliste.alle ?? const [];
 
-  bool istBlockiert(String code) => _blockliste?.hat(code) ?? false;
+  bool istBlockiert(String code) => _postfach?.blockliste.hat(code) ?? false;
 
   /// Auch true, wenn er blockiert ist.
   bool istKontakt(String code) => _alleKontakte.contains(code);
@@ -926,7 +1013,7 @@ class Verbindung extends ChangeNotifier {
 
   /// Gilt sofort, auch ohne Verbindung. Der Server erfährt es dann später.
   Future<void> blockieren(String code, String name) async {
-    await _blockliste?.eintragen(code, name);
+    await _postfach?.blockliste.eintragen(code, name);
     kontakte = kontakte.where((k) => k.code != code).toList();
     anfragen = anfragen.where((k) => k.code != code).toList();
     _senden({'typ': 'blockieren', 'code': code, 'an': true});
@@ -936,8 +1023,14 @@ class Verbindung extends ChangeNotifier {
   /// false, wenn wir gerade nicht verbunden sind.
   bool freigeben(String code) {
     if (!verbunden) return false;
-    _blockliste?.freigeben(code);
-    return _senden({'typ': 'blockieren', 'code': code, 'an': false});
+    _postfach?.blockliste.freigeben(code);
+    // Zuerst erfährt es mein anderes Gerät. Sonst würde es ihn beim nächsten
+    // Abgleich mit dem Server gleich wieder blockieren.
+    unawaited(_anAnderes((p) => p.anAnderes({
+          'art': 'stand',
+          'daten': {'blockiert/$code': null},
+        })).then((_) => _senden({'typ': 'blockieren', 'code': code, 'an': false})));
+    return true;
   }
 
   // Wen ich selbst anfrage oder annehme, der darf auch mein Profilbild
@@ -1065,7 +1158,7 @@ class Verbindung extends ChangeNotifier {
           final fehlt = <String>[];
           for (final code in gruppe?.empfaenger(postfach.krypto.code) ?? [chat]) {
             try {
-              await _sitzungSichern(code, postfach.krypto);
+              await _sitzungenSichern(code, postfach.krypto);
               an.add(code);
             } on KryptoFehler {
               // In einer Gruppe soll einer nicht alle anderen aufhalten.
@@ -1074,6 +1167,9 @@ class Verbindung extends ChangeNotifier {
             }
           }
           if (an.isEmpty) return 'Gerade ist niemand da, der das lesen könnte.';
+          if (postfach.zuZweit && anderesDa) {
+            await _moeglichst(postfach.krypto.anderesGeraet, postfach.krypto);
+          }
           _abschicken(await schreiben(postfach, an));
           if (fehlt.isNotEmpty) {
             _meldungen.add('Nicht gesendet an: ${fehlt.join(', ')}');
@@ -1098,7 +1194,7 @@ class Verbindung extends ChangeNotifier {
         final postfach = _postfach;
         if (postfach == null) return;
         try {
-          await _sitzungSichern(an, postfach.krypto);
+          await _sitzungenSichern(an, postfach.krypto);
           _abschicken(await schreiben(postfach));
         } catch (fehler) {
           debugPrint('Still: ${fehler.runtimeType}');
@@ -1110,6 +1206,33 @@ class Verbindung extends ChangeNotifier {
     final ergebnis = _sendeKette.then((_) => aufgabe());
     _sendeKette = ergebnis.then<void>((_) {}, onError: (Object _) {});
     return ergebnis;
+  }
+
+  Future<void> _sitzungenSichern(String an, Krypto krypto) async {
+    // Alte Apps wissen mit Post von einem zweiten Gerät nichts anzufangen.
+    if (verbunden &&
+        krypto.istZweites &&
+        !binIch(kontoVon(an)) &&
+        !_versteht.contains(kontoVon(an))) {
+      throw const KryptoFehler('Dafür braucht dein Kontakt erst die neueste '
+          'Version der App. Schreib so lange von deinem ersten Gerät aus.');
+    }
+    await _sitzungSichern(an, krypto);
+    if (_zweite.contains(an)) await _moeglichst(zweitesVon(an), krypto);
+  }
+
+  /// Für ein zweites Gerät. Klappt es nicht, geht die Nachricht trotzdem an alle
+  /// anderen.
+  Future<void> _moeglichst(String geraet, Krypto krypto) async {
+    try {
+      await _sitzungSichern(geraet, krypto);
+    } on KryptoFehler catch (fehler) {
+      debugPrint('Zweites Gerät: ${fehler.text}');
+      if (verbunden) {
+        await krypto.tresor
+            .transaktion(() async => krypto.sitzungVergessen(geraet));
+      }
+    }
   }
 
   Future<void> _sitzungSichern(String an, Krypto krypto) async {
@@ -1197,7 +1320,88 @@ class Verbindung extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ---------------------------------------------------------------
+  // Mein anderes Gerät
+  // ---------------------------------------------------------------
+
+  /// Habe ich selbst ein zweites Gerät gekoppelt?
+  bool get zuZweit => _postfach?.zuZweit ?? false;
+
+  /// Ist das hier das zweite Gerät zu einem Konto?
+  bool get istZweites => _krypto?.istZweites ?? false;
+
+  /// Gibt dem Gerät, das dieses Passwort anzeigt, mein Konto. Bei false kommt
+  /// der Grund als Meldung.
+  Future<bool> koppeln(String passwort) async {
+    final konto = _konto;
+    final krypto = _krypto;
+    final postfach = _postfach;
+    if (konto == null || krypto == null || postfach == null) return false;
+    final geheim = base64UrlEncode(Tresor.zufall(32));
+    final neu = krypto.fuerZweites();
+    // Vorher merken: Das neue Gerät könnte schneller da sein als die Antwort.
+    await postfach.gekoppeltSetzen(0);
+    final da = await _fragen({
+      'typ': 'geraet_koppeln',
+      'id': Koppelung.kennung(passwort),
+      'geheim': geheim,
+      'reg_id': neu.regId,
+      'inhalt': Koppelung(konto.mitGeheim(geheim), neu.eintraege)
+          .verschliessen(passwort),
+    }, 'gekoppelt');
+    if (da == null && !anderesDa) await postfach.gekoppeltSetzen(null);
+    return da != null;
+  }
+
+  /// Meldet das zweite Gerät ab. Das geht von beiden aus.
+  bool geraetAbmelden() => verbunden && _senden({'typ': 'geraet_abmelden'});
+
+  Future<void> _anAnderes(
+    Future<List<Umschlag>> Function(Postfach postfach) schreiben,
+  ) async {
+    final postfach = _postfach;
+    // Verbunden, aber es hat sich noch nie gemeldet: Dann gibt es dort keine
+    // Schlüssel, und beim ersten Mal bekommt es sowieso alles.
+    if (postfach == null || !postfach.zuZweit || verbunden && !anderesDa) return;
+    await _still(postfach.krypto.anderesGeraet, schreiben);
+  }
+
+  static Future<List<Umschlag>> _alles(Postfach postfach) async => [
+        for (final teil in postfach.abgleich.alles())
+          ...await postfach.anAnderes(teil),
+      ];
+
+  Future<void> _allesHinueber() => _anAnderes((postfach) async {
+        // Kam inzwischen noch eine Liste, ist es schon erledigt.
+        if (!anderesDa || !postfach.frischGekoppelt) return const [];
+        final umschlaege = [
+          ...await _alles(postfach),
+          ...await postfach.allesHinueber(),
+        ];
+        await postfach.gekoppeltSetzen(1);
+        return umschlaege;
+      });
+
+  /// Schickt weiter, was sich an Einstellungen und Gruppen geändert hat.
+  void _standSchicken() => unawaited(_anAnderes((postfach) async {
+        final teile = postfach.abgleich.offenes();
+        final umschlaege = <Umschlag>[];
+        try {
+          for (final teil in teile) {
+            umschlaege.addAll(await postfach.anAnderes(teil));
+          }
+        } catch (_) {
+          postfach.abgleich.nochmal(teile);
+          rethrow;
+        }
+        return umschlaege;
+      }));
+
   bool kontoLoeschen() => verbunden && _senden({'typ': 'konto_loeschen'});
+
+  /// Damit spielen die Tests eine veränderte App nach.
+  @visibleForTesting
+  bool schickenRoh(Map<String, dynamic> paket) => _senden(paket);
 
   /// Gibt false zurück, wenn wir gerade nicht verbunden sind.
   bool _senden(Map<String, dynamic> paket) {

@@ -31,6 +31,15 @@ class Konto {
         fingerabdruck: fingerabdruck,
       );
 
+  Konto mitGeheim(String geheim) => Konto(
+        name: name,
+        code: code,
+        geheim: geheim,
+        adresse: adresse,
+        serverCode: serverCode,
+        fingerabdruck: fingerabdruck,
+      );
+
   Konto mitName(String name) => Konto(
         name: name,
         code: code,

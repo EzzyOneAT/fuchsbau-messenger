@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'dokument.dart';
+import 'packen.dart';
 
 /// Findet Skripte, Programme und versteckte Dateien in einem PDF.
 ///

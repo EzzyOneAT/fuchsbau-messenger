@@ -26,7 +26,12 @@ sealed class Anhang {
     required this.da,
   });
 
-  Anhang alsDa();
+  Anhang alsDa() => _mitDa(true);
+
+  /// Gibt es, muss aber erst noch geholt werden.
+  Anhang fehlend() => _mitDa(false);
+
+  Anhang _mitDa(bool da);
 
   /// So heißt er in einer Nachricht.
   String get art;
@@ -74,11 +79,11 @@ class Bild extends Anhang {
   String get art => 'bild';
 
   @override
-  Bild alsDa() => Bild(
+  Bild _mitDa(bool da) => Bild(
         schluessel: schluessel,
         stuecke: stuecke,
         groesse: groesse,
-        da: true,
+        da: da,
         breite: breite,
         hoehe: hoehe,
       );
@@ -113,11 +118,11 @@ class Aufnahme extends Anhang {
   String get art => 'ton';
 
   @override
-  Aufnahme alsDa() => Aufnahme(
+  Aufnahme _mitDa(bool da) => Aufnahme(
         schluessel: schluessel,
         stuecke: stuecke,
         groesse: groesse,
-        da: true,
+        da: da,
         wellenform: wellenform,
       );
 
@@ -161,11 +166,11 @@ class Sticker extends Anhang {
   String get ersatz => '[Sticker: Dafür brauchst du die neueste Version]';
 
   @override
-  Sticker alsDa() => Sticker(
+  Sticker _mitDa(bool da) => Sticker(
         schluessel: schluessel,
         stuecke: stuecke,
         groesse: groesse,
-        da: true,
+        da: da,
         breite: breite,
         hoehe: hoehe,
       );
@@ -205,11 +210,11 @@ class Dokument extends Anhang {
   String get ersatz => '[Dokument: Dafür brauchst du die neueste Version]';
 
   @override
-  Dokument alsDa() => Dokument(
+  Dokument _mitDa(bool da) => Dokument(
         schluessel: schluessel,
         stuecke: stuecke,
         groesse: groesse,
-        da: true,
+        da: da,
         name: name,
         format: format,
       );
@@ -248,6 +253,10 @@ class Nachricht {
   /// nicht noch einmal mit, sonst würde er hier seine Löschfrist überleben.
   final String? antwortAuf;
 
+  /// Welches Gerät den Anhang hochgeladen hat, falls es nicht das erste Gerät
+  /// des Absenders war.
+  final String? quelle;
+
   // Nur in Gruppen:
   final String? von; // Code dessen, der sie geschrieben hat
   /// Bei eigenen: wie weit sie bei jedem Einzelnen ist. Wer eine Nachricht mit
@@ -267,6 +276,7 @@ class Nachricht {
     this.istHinweis = false,
     this.anhang,
     this.antwortAuf,
+    this.quelle,
     this.von,
     this.empfaenger,
   }) : nachLesen = nachLesen || anhang is Bild;
@@ -277,6 +287,7 @@ class Nachricht {
     bool? gesehen,
     Stand? stand,
     Anhang? anhang,
+    String? quelle,
     Map<String, Stand>? empfaenger,
   }) =>
       Nachricht(
@@ -292,6 +303,7 @@ class Nachricht {
         istHinweis: istHinweis,
         anhang: anhang ?? this.anhang,
         antwortAuf: antwortAuf,
+        quelle: quelle ?? this.quelle,
         von: von,
         empfaenger: empfaenger ?? this.empfaenger,
       );
@@ -332,6 +344,7 @@ class Nachricht {
         if (istHinweis) 'hinweis': true,
         ...?anhang?.inNachricht(),
         'antwort': ?antwortAuf,
+        'quelle': ?quelle,
         'von': ?von,
         'empfaenger': ?empfaenger?.map((code, s) => MapEntry(code, s.name)),
       };
@@ -349,6 +362,7 @@ class Nachricht {
         istHinweis: d['hinweis'] == true,
         anhang: Anhang.ausNachricht(d),
         antwortAuf: d['antwort'] as String?,
+        quelle: d['quelle'] as String?,
         von: d['von'] as String?,
         empfaenger: (d['empfaenger'] as Map<String, dynamic>?)?.map(
           (code, s) => MapEntry(code, Stand.values.byName(s as String)),

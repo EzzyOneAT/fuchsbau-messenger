@@ -214,10 +214,40 @@ Grenzen: Wer Datei UND Passwort hat, hat das Konto. Nachrichten, die während de
 Umzugs unterwegs sind, gehen verloren. Gruppen, die man nach der Sicherung
 angelegt hat, werden aufgelöst.
 
+## Zwei Geräte
+
+Einstellungen → Zweites Gerät. Ein Konto kann auf zwei Geräten gleichzeitig
+laufen, zum Beispiel Handy und PC. Das Vorbild ist Signal.
+
+- Beide haben denselben geheimen Schlüssel, also auch denselben Code und
+  dieselben Sicherheitsnummern. Die Sitzungen hat jedes für sich. Freunde
+  verschlüsseln darum für jedes Gerät einzeln.
+- Koppeln: Das neue Gerät denkt sich ein Passwort aus (24 Zeichen, rund 118 Bit)
+  und zeigt es an. Man scannt es mit dem ersten oder tippt es ab. Damit
+  verschlüsselt reist das Konto über den Server. Der sieht das Passwort nie.
+- Nur das erste Gerät kann koppeln, und nur, wenn man es dort selbst bestätigt.
+- Beim Koppeln kommen die Chats der letzten 24 Stunden mit (höchstens 50
+  Anhänge). Danach gleichen sich Gelesenes, Löschfristen, Gruppen, Blockliste,
+  Profilbild und Status ab, alles Ende-zu-Ende-verschlüsselt.
+- Eigene Sticker, App-Sperre und Benachrichtigungen gelten nur für ein Gerät.
+- Abmelden geht von beiden aus. Das zweite Gerät löscht dann alles, was es hat.
+  Nach einem Umzug mit einer Sicherung ist es auch abgemeldet.
+- War ein Gerät länger als 20 Stunden aus, holt es den Stand vom anderen.
+- Freunde mit einer Version vor 0.11.5 schreiben nur an das erste Gerät. Vom
+  zweiten aus geht es zu ihnen noch nicht.
+
+Grenzen: Wer das zweite Gerät knackt, bevor es gelöscht ist, hat den geheimen
+Schlüssel. Dann hilft auch Abmelden nicht, sondern nur ein neues Konto. Und wer
+den Koppel-Code eines Fremden scannt, schenkt ihm sein Konto.
+
+Der Server sieht: dass ein Konto zwei Geräte hat und welches gerade schreibt.
+
 ## Bilder
 
 - Originalqualität: Das Bild wird nie neu komprimiert. Entfernt werden nur
   versteckte Daten (GPS-Ort, Uhrzeit, Handymodell, angehängte Videos).
+- Das Farbprofil schreibt die App neu (`lib/farbprofil.dart`). Darin bleiben nur
+  Zahlen für Farben, kein Text und kein Platz für andere Daten.
 - JPG, PNG und WebP bis 50 MB.
 - „Foto aufnehmen“ (Android) öffnet ein eigenes Kamerafenster. Das Foto geht nur
   durch den Arbeitsspeicher: Es landet nicht in der Galerie, und keine andere
@@ -260,24 +290,27 @@ Der Server sieht: dass etwas in der Größe eines kleinen Bildes kommt.
 
 ## Dokumente
 
-- PDF und Word (.docx) bis 20 MB. Sie gehen denselben Weg wie ein Bild, der
+- PDF, Word (.docx) und Excel (.xlsx) bis 20 MB. Sie gehen denselben Weg wie ein Bild, der
   Dateiname steht nur in der verschlüsselten Nachricht.
 - `lib/dokument.dart` prüft vor dem Senden und beim Empfänger noch einmal vor dem
   Speichern, denn der Absender könnte eine veränderte App haben.
 - PDF (`lib/pdf_pruefen.dart`): keine Skripte, keine Programmstarts, keine
   versteckten Dateien, Medien oder Verweise auf andere Dateien. Auch nicht in
   gepackten Objektströmen oder in Schreibweisen wie `/J#61vaScript`.
-- Word (`lib/docx_pruefen.dart`): keine Makros, ActiveX, eingebetteten Dateien,
+- Word und Excel (`lib/office_pruefen.dart`): keine Makros, ActiveX, eingebetteten Dateien,
   fremden Vorlagen, Bilder aus dem Internet und keine Feldbefehle wie DDE. Das
   ZIP muss lückenlos sein, das XML gewöhnlich.
+- Excel: dazu keine Verbindungen zu anderen Dateien oder Datenbanken und keine
+  Formeln, die Programme starten oder etwas aus dem Internet holen.
 - Links dürfen nur ins Internet, zu Mail-Adressen und Telefonnummern führen.
 - Was sich nicht prüfen lässt (Passwort, unbekannter Aufbau), wird abgelehnt.
 - Gespeicherte Dateien löschen sich nicht mehr von selbst. Unter Windows bekommen
   fremde die Markierung „aus dem Internet“: Word öffnet sie geschützt.
-- Versionen vor 0.11.4 zeigen stattdessen einen kurzen Text.
+- Versionen vor 0.11.4 zeigen stattdessen einen kurzen Text. Bei Excel melden
+  Versionen vor 0.11.5 eine ungültige Nachricht.
 
-Grenzen: Das ist kein Virenscanner. Gegen einen Fehler im PDF-Programm oder in
-Word selbst (zum Beispiel beim Zeichnen eines kaputten Bildes) hilft die Prüfung
+Grenzen: Das ist kein Virenscanner. Gegen einen Fehler im PDF-Programm, in
+Word oder in Excel selbst (zum Beispiel beim Zeichnen eines kaputten Bildes) hilft die Prüfung
 nicht. Autor und Bearbeitungszeit bleiben im Dokument. Ein harmlos aussehender
 Link kann immer noch auf eine Betrugsseite führen.
 
@@ -402,7 +435,10 @@ Unterschrift hat.
 | Richtung | Paket |
 |---|---|
 | App → Server | `registrieren` (einladung, name, geheim, identitaet, reg_id) → `konto` (code) |
-| App → Server | `anmelden` (code, geheim) → `willkommen` (chef) |
+| App → Server | `anmelden` (Gerät als code, geheim, zweite) → `willkommen` (chef) |
+| App → Server | `koppeln` (id) statt `anmelden` → `konto` (inhalt) |
+| App → Server | `geraet_koppeln` (id, geheim, reg_id, inhalt) → `gekoppelt` |
+| App → Server | `geraet_abmelden` → `geraet_weg` und `abgemeldet` |
 | App → Server | `einladen` → `einladung` (code) |
 | App → Server | `anfrage`, `annehmen`, `ablehnen`, `entfernen` (code) |
 | App → Server | `name` (name) → `name`; `blockieren` (code, an) |
@@ -437,7 +473,8 @@ Unterschrift hat.
 - [x] 6b. Sprachnachrichten
 - [x] 6c. Gruppen
 - [x] 6d. Schutz vor Screenshots
-- [x] 6g. Antworten, PDF und Word
+- [x] 6g. Antworten, PDF, Word und Excel
+- [x] 6h. Zwei Geräte mit demselben Konto
 - [x] 6f. YouTube-Links in der App abspielen
 - [ ] 6e. Videos versenden (zurückgestellt, erst nach der Testphase neu überlegen)
 - [x] 7. Fester Schlüssel für die App und Update-Funktion

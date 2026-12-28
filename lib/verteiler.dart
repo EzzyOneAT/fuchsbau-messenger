@@ -91,6 +91,14 @@ abstract class Verteiler {
     return bestaetigt != summe && her.abs() > _nochmalNach.inMilliseconds;
   }
 
+  /// Mein anderes Gerät hat es gerade allen geschickt.
+  void allesGeschickt() {
+    const anfang = 'profilbild_an/';
+    for (final name in _tresor.namen(anfang)) {
+      geschickt(name.substring(anfang.length), von(ich));
+    }
+  }
+
   Map<String, dynamic> sendung(Uint8List? wert) =>
       {'art': art, feld: wert == null ? null : base64Encode(wert)};
 

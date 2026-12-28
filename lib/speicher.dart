@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:libsignal/libsignal.dart';
@@ -8,7 +9,6 @@ import 'package:path_provider/path_provider.dart';
 import 'krypto/krypto.dart';
 import 'krypto/tresor.dart';
 import 'modelle.dart';
-import 'sicherung.dart';
 
 /// Bewahrt Konto und Schlüssel verschlüsselt auf dem Gerät auf.
 ///
@@ -49,11 +49,11 @@ class Speicher {
   /// Erzeugt einen neuen Tresor mit neuen Schlüsseln.
   static Future<Krypto> neueSchluessel() async => Krypto.neu(await _neuerTresor());
 
-  /// Dasselbe mit dem Inhalt einer Sicherung.
-  static Future<Krypto> ausSicherung(Sicherung sicherung) async {
+  /// Dasselbe mit Schlüsseln von einem anderen Gerät.
+  static Future<Krypto> uebernehmen(Map<String, Uint8List> eintraege) async {
     final tresor = await _neuerTresor();
     await tresor.transaktion(
-      () async => sicherung.fuerNeuesGeraet.forEach(tresor.schreiben),
+      () async => eintraege.forEach(tresor.schreiben),
     );
     return Krypto.laden(tresor)!;
   }

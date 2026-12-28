@@ -1,7 +1,10 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'abgleich.dart';
 import 'bild_saeubern.dart';
+import 'blockliste.dart';
+import 'code.dart';
 import 'dateien.dart';
 import 'dokument.dart';
 import 'frist.dart';
@@ -17,15 +20,17 @@ import 'stickersammlung.dart';
 import 'verteiler.dart';
 import 'ton.dart';
 
+part 'postfach_zweit.dart';
+
 /// Eine fertig verschlüsselte Sendung. Sie bleibt im Tresor, bis der Server
 /// sie angenommen hat. Reißt die Verbindung ab, wird genau dieselbe noch
 /// einmal geschickt.
 ///
-/// In einer Gruppe bekommt jedes Mitglied einen eigenen Umschlag. Seine Nummer
-/// ist dann „Nachricht.Empfänger“.
+/// In einer Gruppe bekommt jedes Mitglied einen eigenen Umschlag, und wer zwei
+/// Geräte hat, zwei. Seine Nummer ist dann „Nachricht.Empfänger“.
 class Umschlag {
   final int nr;
-  final String an;
+  final String an; // ein Gerät
   final String chat; // Code des Kontakts oder Nummer der Gruppe
   final String id;
   final int art;
@@ -79,6 +84,8 @@ enum Eingang {
   profilbild, // Der Absender hat ein neues Profilbild (oder keins mehr).
   status, // Der Absender hat einen neuen Status.
   unerlaubt, // Der Absender darf dort nicht schreiben.
+  eigenes, // von meinem anderen Gerät
+  stand, // von dort: Einstellungen, Gruppen und Ähnliches
   sonstiges,
 }
 
@@ -121,6 +128,17 @@ class Postfach {
 
   /// Alles, was die Kontakte von mir haben sollen.
   late final List<Verteiler> geteilt = [profilbilder, status];
+  late final blockliste = Blockliste(_tresor);
+  late final Abgleich abgleich =
+      Abgleich(_tresor, geteilt, blockliste, zuZweit: () => zuZweit);
+
+  // Das hat mein anderes Gerät geschickt, und die Verbindung kümmert sich darum.
+  final aufgeloest = <String>[]; // Gruppen, die es nicht mehr gibt
+  bool gebeten = false; // Es möchte den ganzen Stand haben.
+
+  // Schon zugestellt, aber die Kopie von meinem anderen Gerät ist noch nicht da.
+  final _voraus = <String>{};
+
   final Tresor _tresor;
   final DateTime Function() _uhr;
 
@@ -188,9 +206,17 @@ class Postfach {
     };
   }
 
-  /// Alle, die den Anhang dieser Sendung bekommen.
-  List<String> empfaenger(Umschlag u) =>
-      nachricht(u.chat, u.nachricht)?.empfaenger?.keys.toList() ?? [u.an];
+  /// Alle Geräte, die den Anhang dieser Sendung bekommen.
+  List<String> empfaenger(Umschlag u) => [
+        for (final v in _ausgang.values)
+          if (v.nachricht == u.nachricht) v.an,
+      ];
+
+  /// An welche Geräte eine Sendung geht. Ein „/“ meint nur dieses eine.
+  List<String> _geraete(String an) => [
+        an,
+        if (kontoVon(an) == an && krypto.sitzungDa(zweitesVon(an))) zweitesVon(an),
+      ];
 
   Frist fristFuer(String code) {
     final wert = _tresor.lesen('frist/$code');
@@ -387,6 +413,7 @@ class Postfach {
             inGruppe ? {for (final code in an) code: Stand.wartet} : null,
       ),
       stuecke: anhang?.stuecke ?? 0,
+      kopie: true,
     );
   }
 
@@ -454,6 +481,7 @@ class Postfach {
         'nachLesen': frist == Frist.nachLesen,
       },
       _jetzt.add(Frist.laengste),
+      kopie: true,
       mitspeichern: () {
         for (final n in nachrichten()) {
           _tresor.schreiben(_name(chat, n.id), _bytes(n.zuJson()));
@@ -485,10 +513,15 @@ class Postfach {
   /// andere noch eine alte Sitzung benutzt, die wir nicht mehr haben.
   /// Nebenbei erfährt er, welches Profilbild und welchen Status wir von ihm
   /// haben. Nach einem Umzug ist es vielleicht veraltet, und er schickt es neu.
-  Future<List<Umschlag>> neustart(String an) => stillSchicken(an, an, {
-        ...profilbilder.bestaetigung(an),
-        'status': status.summe(an),
-      });
+  Future<List<Umschlag>> neustart(String geraet) {
+    final code = kontoVon(geraet);
+    // Meinem anderen Gerät fehlt dann vielleicht noch mehr.
+    if (code == krypto.code) return anAnderes({'art': 'stand_bitte'});
+    return stillSchicken(code, geraet, {
+      ...profilbilder.bestaetigung(code),
+      'status': status.summe(code),
+    });
+  }
 
   /// Etwas, das in keinem Chat erscheint, zum Beispiel eine Mitgliederliste.
   Future<List<Umschlag>> stillSchicken(
@@ -522,10 +555,20 @@ class Postfach {
     Nachricht Function(int nr)? fuerChat,
     void Function()? mitspeichern,
     int stuecke = 0,
+    bool kopie = false, // Mein anderes Gerät soll es auch haben.
   }) async {
     final umschlaege = <Umschlag>[];
     Nachricht? nachricht;
-    await krypto.verschluesseln(an, inhalt, speichern: (code, art, geheim) {
+    final ich = krypto.anderesGeraet;
+    final geraete = [
+      for (final code in an) ..._geraete(code),
+      // Meines zuletzt: Dann hat der Server alle anderen schon.
+      if (kopie && zuZweit && krypto.sitzungDa(ich)) ich,
+    ];
+    final fuerMich =
+        kopie ? {'art': 'kopie', 'chat': chat, 'an': an, 'inhalt': inhalt} : null;
+    await krypto.verschluesseln(geraete, inhalt, fuerMich: fuerMich,
+        speichern: (code, art, geheim) {
       final u = Umschlag(
         _naechsteNummer(),
         code,
@@ -559,8 +602,23 @@ class Postfach {
         if (u.id == id) u.nr,
     ];
     final teile = id.split('.');
+    final geraet = teile.elementAtOrNull(1);
     final (chat, alt) = _finden(teile.first) ?? (null, null);
-    final neu = alt?.mitStandBei(teile.elementAtOrNull(1), stand);
+    final Nachricht? neu;
+    if (geraet != null && kontoVon(geraet) == krypto.code) {
+      neu = null; // nur die Kopie für mich selbst
+    } else if (geraet != null &&
+        kontoVon(geraet) != geraet &&
+        stand != Stand.zugestellt) {
+      neu = null; // Was der Server angenommen hat, sagt das erste Gerät.
+    } else {
+      final konto = geraet == null ? null : kontoVon(geraet);
+      neu = alt?.mitStandBei(alt.empfaenger == null ? null : konto, stand);
+      if (alt == null && nummern.isEmpty && zuZweit && stand == Stand.zugestellt) {
+        if (_voraus.length > 500) _voraus.clear();
+        _voraus.add([teile.first, ?konto].join('.'));
+      }
+    }
     if (nummern.isEmpty && neu == null) return null;
     await _tresor.transaktion(() async {
       for (final nr in nummern) {
@@ -598,17 +656,28 @@ class Postfach {
   /// Entschlüsselt, prüft und speichert. Wirft [KryptoFehler], wenn die
   /// Sendung ungültig ist, und [SchonVerarbeitet], wenn sie doppelt kommt.
   /// Der letzte Wert sagt, in welchen Chat oder zu welcher Gruppe sie gehört.
+  /// [geraet] ist das Gerät, von dem sie kommt.
   Future<(Eingang, Nachricht?, String)> empfangen(
-    String von,
+    String geraet,
     int art,
     Uint8List bytes, {
     required bool istKontakt,
   }) async {
+    final von = kontoVon(geraet);
     final weg = <String>[];
     final geaendert = <Nachricht>[];
     final nochmal = <String>{};
+    void Function()? danach;
     final (eingang, neu, chat) =
-        await krypto.entschluesseln(von, art, bytes, (inhalt) {
+        await krypto.entschluesseln(geraet, art, bytes, (inhalt) {
+      if (von == krypto.code) {
+        danach = _vomAnderen(geraet, inhalt);
+        return (
+          inhalt['art'] == 'stand' ? Eingang.stand : Eingang.eigenes,
+          null,
+          von,
+        );
+      }
       final gruppe = inhalt['gruppe'];
       switch (inhalt['art']) {
         case 'gruppe':
@@ -627,8 +696,9 @@ class Postfach {
       if (chat == null) return (Eingang.unerlaubt, null, von);
       switch (inhalt['art']) {
         case 'text':
-          final neu = _pruefen(inhalt, chat == von ? null : von);
+          var neu = _pruefen(inhalt, chat == von ? null : von);
           if (neu == null) return (Eingang.abgelaufen, null, chat);
+          if (neu.anhang != null && geraet != von) neu = neu.mit(quelle: geraet);
           final name = _name(chat, neu.id);
           // Nummer schon vergeben? Dann nichts überschreiben.
           if (_tresor.lesen(name) != null) return (Eingang.schonDa, null, chat);
@@ -697,6 +767,7 @@ class Postfach {
           return (Eingang.sonstiges, null, chat);
       }
     });
+    danach?.call();
     _chats[chat]?.removeWhere((n) => weg.contains(n.id));
     for (final id in weg) {
       dateien.loeschen(chat, id);
@@ -815,24 +886,7 @@ class Postfach {
   /// startet der Countdown, und der Absender bekommt eine (ebenfalls
   /// verschlüsselte) Bestätigung, damit er seine Kopie löscht.
   Future<List<Umschlag>> gesehen(String chat, Set<String> ids) async {
-    DateTime bis(Nachricht n) {
-      final ende = _jetzt.add(switch (n.anhang) {
-        null || Sticker() || Dokument() => Frist.nachlesezeit,
-        Bild() => Frist.bildzeit,
-        // Eine Aufnahme muss man auch zu Ende hören können.
-        final Aufnahme a => Frist.nachlesezeit + Ton.dauer(a.groesse),
-      });
-      return ende.isBefore(n.ablauf) ? ende : n.ablauf;
-    }
-
-    final neue = [
-      for (final n in this.chat(chat))
-        if (ids.contains(n.id) && !n.eigene && !n.gesehen && !n.istHinweis)
-          n.mit(
-            gesehen: true,
-            ablauf: n.nachLesen ? bis(n) : n.ablauf,
-          ),
-    ];
+    final neue = _alsGesehen(chat, ids);
     if (neue.isEmpty) return const [];
     await _tresor.transaktion(() async {
       for (final n in neue) {
@@ -856,6 +910,34 @@ class Postfach {
           // verschwindet beim Absender dann spätestens nach 24 Stunden.
           'ids': ids.take(100).toList(),
         }),
+      if (zuZweit && krypto.sitzungDa(krypto.anderesGeraet))
+        ...await anAnderes({
+          'art': 'gesehen',
+          'chat': chat,
+          'ids': [for (final n in neue.take(300)) n.id],
+        }),
+    ];
+  }
+
+  /// So sehen diese Nachrichten aus, wenn sie ab jetzt als gelesen gelten.
+  List<Nachricht> _alsGesehen(String chat, Set<String> ids) {
+    DateTime bis(Nachricht n) {
+      final ende = _jetzt.add(switch (n.anhang) {
+        null || Sticker() || Dokument() => Frist.nachlesezeit,
+        Bild() => Frist.bildzeit,
+        // Eine Aufnahme muss man auch zu Ende hören können.
+        final Aufnahme a => Frist.nachlesezeit + Ton.dauer(a.groesse),
+      });
+      return ende.isBefore(n.ablauf) ? ende : n.ablauf;
+    }
+
+    return [
+      for (final n in this.chat(chat))
+        if (ids.contains(n.id) && !n.eigene && !n.gesehen && !n.istHinweis)
+          n.mit(
+            gesehen: true,
+            ablauf: n.nachLesen ? bis(n) : n.ablauf,
+          ),
     ];
   }
 

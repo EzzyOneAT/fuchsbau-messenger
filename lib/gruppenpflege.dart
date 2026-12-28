@@ -37,6 +37,7 @@ class Gruppenpflege {
     required this._senden,
     required this._schicken,
     required this._melden,
+    required this._warten,
   });
 
   final Postfach _postfach;
@@ -49,6 +50,9 @@ class Gruppenpflege {
 
   /// Kurzer Text für den Nutzer.
   final void Function(String text) _melden;
+
+  /// Bis alles verschlüsselt und abgeschickt ist, was schon ansteht.
+  final Future<void> Function() _warten;
 
   Map<String, _AmServer>? _amServer; // null = noch keine Liste bekommen
   final _gefragt = <String>{};
@@ -130,7 +134,10 @@ class Gruppenpflege {
 
   /// Austreten oder eine Einladung ablehnen. Beim Chef: auflösen.
   Future<void> verlassen(String id) async {
+    if (_gruppen[id]?.chef == _ich) await _gruppen.aufloesen(id);
     await _postfach.gruppeVergessen(id);
+    // Mein anderes Gerät soll es von mir erfahren, nicht vom Server.
+    await _warten();
     _senden({'typ': 'gruppe_verlassen', 'id': id});
   }
 
@@ -155,6 +162,10 @@ class Gruppenpflege {
     for (final g in _gruppen.alle) {
       final s = amServer[g.id];
       if (g.chef == _ich) {
+        if (_postfach.zuZweit && _andersGeaendert(g, s)) {
+          if (s == null) await _postfach.gruppeVergessen(g.id);
+          continue;
+        }
         await _alsChef(g, s);
       } else if (s == null || s.chef != g.chef) {
         await _postfach.gruppeVergessen(g.id);
@@ -178,11 +189,20 @@ class Gruppenpflege {
       }
     }
     for (final s in amServer.values) {
-      if (s.chef == _ich && _gruppen[s.id] == null) {
-        _senden({'typ': 'gruppe_verlassen', 'id': s.id}); // ging verloren
-      }
+      if (s.chef != _ich || _gruppen[s.id] != null) continue;
+      // Vielleicht habe ich sie gerade am anderen Gerät angelegt.
+      if (_postfach.zuZweit && !_gruppen.aufgeloest(s.id)) continue;
+      _senden({'typ': 'gruppe_verlassen', 'id': s.id}); // ging verloren
     }
+    await _gruppen.aufgeloesteVergessen(amServer.keys);
   }
+
+  /// Habe ich meine Gruppe am anderen Gerät geändert oder aufgelöst? Dann kommt
+  /// die neue Fassung von dort, und die alte hier darf sie nicht überschreiben.
+  bool _andersGeaendert(Gruppe g, _AmServer? s) => s == null
+      // Ist schon jemand dabei, dann war sie auch schon am Server.
+      ? g.mitglieder.any((m) => m.code != _ich && m.dabei == Dabei.ja)
+      : s.nr > g.nr;
 
   Future<void> _alsChef(Gruppe g, _AmServer? s) async {
     // Kennt der Server eine neuere Fassung, bin ich mit einer alten Sicherung
@@ -233,7 +253,12 @@ class Gruppenpflege {
     _frageUhr = null;
     for (final s in _amServer?.values ?? const <_AmServer>[]) {
       final aktuell = (_gruppen[s.id]?.nr ?? 0) >= s.nr;
-      if (s.chef == _ich || aktuell || !_gefragt.add(s.id)) continue;
+      final meine = s.chef == _ich;
+      if (aktuell || (meine && !_postfach.zuZweit) || !_gefragt.add(s.id)) continue;
+      if (meine) {
+        _schicken(_postfach.krypto.anderesGeraet, _ich, {'art': 'stand_bitte'});
+        continue;
+      }
       _schicken(s.chef, s.id, {'art': 'gruppe_bitte', 'gruppe': s.id});
     }
   }

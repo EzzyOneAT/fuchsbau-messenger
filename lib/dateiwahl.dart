@@ -12,7 +12,7 @@ class DateiwahlFehler implements Exception {
 /// Welche Dateien Windows in seinem Fenster zeigt.
 enum Dateisorte {
   sicherung('Fuchsbau-Sicherung', ['fuchsbau']),
-  dokument('PDF oder Word', ['pdf', 'docx']);
+  dokument('PDF, Word oder Excel', ['pdf', 'docx', 'xlsx']);
 
   const Dateisorte(this.text, this.endungen);
   final String text;

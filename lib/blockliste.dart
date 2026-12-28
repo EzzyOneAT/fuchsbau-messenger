@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'krypto/tresor.dart';
 
@@ -31,11 +32,26 @@ class Blockliste {
   /// Gilt erst, wenn der Server es bestätigt hat (siehe [abgleichen]).
   void freigeben(String code) => _wirdFrei.add(code);
 
+  /// An meinem anderen Gerät blockiert oder (null) freigegeben. Nur in einer
+  /// Transaktion.
+  void vomAnderen(String code, Uint8List? name) {
+    if (name == null) {
+      if (hat(code)) freigeben(code);
+    } else if (!hat(code)) {
+      // Sonst weiß ich es schon vom Server und gebe ihn vielleicht gerade frei.
+      _schreiben(code, name);
+    }
+  }
+
   /// Nach einem Verbindungsabbruch. Im Zweifel bleibt jemand blockiert.
   void zuruecksetzen() {
     _wirdFrei.clear();
     _gemeldet.clear();
   }
+
+  // Was der Server sagt, sagt er auch meinem anderen Gerät.
+  void _schreiben(String code, Uint8List? name) =>
+      _tresor.schreiben(_name(code), name, melden: false);
 
   /// Vergleicht mit der Liste vom Server. Gibt die zurück, die er noch nicht
   /// kennt.
@@ -46,10 +62,10 @@ class Blockliste {
       _tresor.transaktion(() async {
         for (final code in _wirdFrei.difference(amServer).toList()) {
           _wirdFrei.remove(code);
-          _tresor.schreiben(_name(code), null);
+          _schreiben(code, null);
         }
         for (final code in amServer.difference(_wirdFrei)) {
-          if (!hat(code)) _tresor.schreiben(_name(code), utf8.encode(namen[code] ?? code));
+          if (!hat(code)) _schreiben(code, utf8.encode(namen[code] ?? code));
         }
         return [
           for (final b in alle)

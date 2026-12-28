@@ -882,6 +882,7 @@ class _ChatSeiteState extends State<ChatSeite> {
                   switch (dokument.format) {
                     Dokumentart.pdf => Icons.picture_as_pdf,
                     Dokumentart.docx => Icons.description,
+                    Dokumentart.xlsx => Icons.table_chart,
                   },
                   size: 36,
                   color: Colors.white,
@@ -1086,7 +1087,7 @@ class _ChatSeiteState extends State<ChatSeite> {
                       ),
                       PopupMenuItem(
                         value: _dokumentSenden,
-                        child: const Text('Dokument (PDF oder Word)'),
+                        child: const Text('Dokument (PDF, Word, Excel)'),
                       ),
                     ],
                   ),

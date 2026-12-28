@@ -1,3 +1,11 @@
+# 0.11.5
+Neu
+- Dein Konto auf zwei Geräten: Handy und PC zeigen dieselben Chats, und du schreibst, wo du willst. Installiere die App auf dem PC, tippe dort auf „Mit meinem Handy koppeln“, und öffne am Handy Einstellungen, „Zweites Gerät“.
+- Excel-Dateien (.xlsx) verschicken. Die App prüft sie wie PDF und Word.
+- Freunde brauchen für beides auch diese Version.
+Sicherer
+- In Bildern bleibt auch im Farbprofil kein Platz mehr für versteckte Daten.
+
 # 0.11.4
 Neu
 - Auf eine bestimmte Nachricht antworten: Wisch sie nach rechts, oder drück lange darauf (am PC Rechtsklick) und tippe oben auf den Pfeil. Über deiner Antwort steht dann, worauf sie sich bezieht.

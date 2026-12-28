@@ -17,9 +17,13 @@ import 'package:fuchsbau_messenger/dokument.dart';
 import 'package:fuchsbau_messenger/einstellungen_seite.dart';
 import 'package:fuchsbau_messenger/frist.dart';
 import 'package:fuchsbau_messenger/gruppe.dart';
+import 'package:fuchsbau_messenger/koppeln_seite.dart';
+import 'package:fuchsbau_messenger/koppelung.dart';
 import 'package:fuchsbau_messenger/krypto/krypto.dart';
 import 'package:fuchsbau_messenger/krypto/tresor.dart';
 import 'package:fuchsbau_messenger/kontakte_seite.dart';
+import 'package:fuchsbau_messenger/leitung.dart';
+import 'package:fuchsbau_messenger/qr_bild.dart';
 import 'package:fuchsbau_messenger/melder.dart';
 import 'package:fuchsbau_messenger/modelle.dart';
 import 'package:fuchsbau_messenger/nachricht.dart';
@@ -39,6 +43,7 @@ import 'package:fuchsbau_messenger/update.dart';
 import 'package:fuchsbau_messenger/update_leiste.dart';
 import 'package:fuchsbau_messenger/updater.dart';
 import 'package:fuchsbau_messenger/verbindung.dart';
+import 'package:fuchsbau_messenger/zweites_geraet_seite.dart';
 import 'package:libsignal/libsignal.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -47,11 +52,29 @@ const partner = 'FUX-7TQH-34K5-AJRB-6Y92';
 /// Tut so, als wäre er verbunden.
 class _MitServer extends Verbindung {
   bool antwortet = false;
+  final gekoppelt = <String>[];
+  @override
+  Future<bool> koppeln(String passwort) async {
+    gekoppelt.add(passwort);
+    return true;
+  }
+
   @override
   Future<bool> sicherungGilt(Sicherung sicherung) async => antwortet;
   @override
   Future<bool> nameAendern(String name) async =>
       antwortet || await super.nameAendern(name);
+}
+
+class _Koppler implements Koppler {
+  final kommt = Completer<Koppelung>();
+  bool abgebrochen = false;
+  @override
+  String get passwort => '7K2M-9QXD-4TRW-H6PA-CCDD-EEFF';
+  @override
+  Future<Koppelung> warten() => kommt.future;
+  @override
+  void abbrechen() => abgebrochen = true;
 }
 
 /// Hat einen Kontakt, dessen Schlüssel geprüft ist.
@@ -172,6 +195,7 @@ void _tests() {
       MaterialApp(home: StartSeite(
         onAnlegen: (_, _, _, _) async {},
         onZurueckholen: (_, _) async {},
+        onKoppeln: (_) async {},
       )),
     );
     expect(find.text('Fuchsbau Messenger'), findsOneWidget);
@@ -183,12 +207,156 @@ void _tests() {
     expect(find.text('Bitte gib einen Namen ein.'), findsOneWidget);
   });
 
+  testWidgets('Koppeln am neuen Gerät: Code zeigen, warten, Fehler melden',
+      (tester) async {
+    final echt = KoppelnSeite.beginnen;
+    addTearDown(() => KoppelnSeite.beginnen = echt);
+    final koppler = <_Koppler>[];
+    KoppelnSeite.beginnen = (_, _) async {
+      koppler.add(_Koppler());
+      return koppler.last;
+    };
+    final krypto = (await tester.runAsync(() => Krypto.neu(Tresor.imSpeicher())))!;
+    final koppelung = Koppelung(testKonto(krypto), krypto.fuerZweites().eintraege);
+    Koppelung? da;
+    await tester.pumpWidget(MaterialApp(
+      home: StartSeite(
+        onAnlegen: (_, _, _, _) async {},
+        onZurueckholen: (_, _) async {},
+        onKoppeln: (k) async => da = k,
+        abgemeldet: true,
+      ),
+    ));
+    expect(find.textContaining('wurde abgemeldet'), findsOneWidget);
+    await tester.ensureVisible(find.text('Mit meinem Handy koppeln'));
+    await tester.tap(find.text('Mit meinem Handy koppeln'));
+    await tester.pumpAndSettle();
+    // Ohne Server-Code geht es nicht los.
+    await tester.tap(find.text('Weiter'));
+    await tester.pump();
+    expect(koppler, isEmpty);
+    expect(find.textContaining('SRV-7K2M'), findsOneWidget);
+
+    Future<void> weiter() async {
+      await tester.enterText(find.byType(TextField).last, 'srv-7k2m-9qxd-4trw-h6pa');
+      await tester.ensureVisible(find.text('Weiter'));
+      await tester.tap(find.text('Weiter'));
+      await tester.pump();
+      await tester.pump();
+      expect(find.byType(QrBild), findsOneWidget);
+    }
+
+    await weiter();
+    koppler.last.kommt.completeError(const VerbindungsFehler('Die Zeit ist um.'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Die Zeit ist um.'), findsOneWidget);
+    expect(find.byType(QrBild), findsNothing); // Der alte Code gilt nicht mehr.
+
+    await weiter();
+    koppler.last.kommt.complete(koppelung);
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(da, koppelung);
+    expect(find.text('Konto anlegen'), findsOneWidget);
+
+    // Wer die Seite verlässt, wartet auch am Server nicht weiter.
+    await tester.ensureVisible(find.text('Mit meinem Handy koppeln'));
+    await tester.tap(find.text('Mit meinem Handy koppeln'));
+    await tester.pumpAndSettle();
+    await weiter();
+    await tester.pageBack();
+    await tester.pumpAndSettle(const Duration(milliseconds: 100),
+        EnginePhase.sendSemanticsUpdate, const Duration(seconds: 5));
+    expect(koppler.last.abgebrochen, isTrue);
+  });
+
+  testWidgets('Koppeln am ersten Gerät: nur mit Warnung und Entsperren',
+      (tester) async {
+    var entsperrt = 'nein';
+    const kanal = MethodChannel('fuchsbau/sperre');
+    final bote = tester.binding.defaultBinaryMessenger;
+    bote.setMockMethodCallHandler(kanal, (_) async => entsperrt);
+    addTearDown(() => bote.setMockMethodCallHandler(kanal, null));
+    final krypto = (await tester.runAsync(() => Krypto.neu(Tresor.imSpeicher())))!;
+    final v = _MitServer()..starten(testKonto(krypto), krypto);
+    await tester.pumpWidget(MaterialApp(
+      home: ZweitesGeraetSeite(konto: testKonto(krypto), verbindung: v),
+    ));
+    final knopf = find.widgetWithText(OutlinedButton, 'Koppeln');
+    Future<void> tippen(Finder was) async {
+      await tester.ensureVisible(was);
+      await tester.tap(was);
+      await tester.pumpAndSettle();
+    }
+
+    await tester.enterText(find.byType(TextField), 'zu kurz');
+    await tippen(knopf);
+    expect(find.textContaining('24 Zeichen'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '7k2m9qxd4trwh6paccddeeff');
+    await tippen(knopf);
+    expect(find.textContaining('Betrug'), findsOneWidget);
+    await tippen(find.text('Abbrechen'));
+    expect(v.gekoppelt, isEmpty);
+    await tippen(knopf);
+    await tippen(find.text('Mein Gerät'));
+    expect(v.gekoppelt, isEmpty); // nicht entsperrt
+    entsperrt = 'ja';
+    await tippen(knopf);
+    await tippen(find.text('Mein Gerät'));
+    expect(v.gekoppelt, ['7K2M-9QXD-4TRW-H6PA-CCDD-EEFF']);
+
+    // Der Server behauptet, da wäre eins. Gekoppelt habe ich aber keins.
+    v
+      ..anderesDa = true
+      ..neuVersuchen();
+    await tester.pumpWidget(MaterialApp(
+      key: UniqueKey(),
+      home: ZweitesGeraetSeite(konto: testKonto(krypto), verbindung: v),
+    ));
+    expect(find.textContaining('nicht gekoppelt hast'), findsOneWidget);
+    await tippen(find.text('Zweites Gerät abmelden'));
+    await tippen(find.text('Abmelden'));
+    expect(find.textContaining('keine Verbindung'), findsOneWidget);
+    await aufhoeren(tester, v);
+  });
+
+  testWidgets('Am zweiten Gerät: abmelden statt löschen und sichern',
+      (tester) async {
+    final krypto = (await tester.runAsync(() async {
+      final erstes = await Krypto.neu(Tresor.imSpeicher());
+      return Krypto.laden(Tresor.imSpeicher(erstes.fuerZweites().eintraege))!;
+    }))!;
+    final v = _MitServer()..starten(testKonto(krypto), krypto);
+    await tester.pumpWidget(MaterialApp(
+      home: EinstellungenSeite(
+        konto: testKonto(krypto),
+        verbindung: v,
+        onKontoGeaendert: (_) async {},
+        onAbmelden: () async {},
+      ),
+    ));
+    await tester.pump();
+    expect(find.text('Konto sichern'), findsNothing);
+    expect(find.text('Zweites Gerät'), findsNothing);
+    await tester.scrollUntilVisible(find.text('Dieses Gerät abmelden'), 200);
+    expect(find.text('Konto löschen'), findsNothing);
+    await tester.tap(find.text('Dieses Gerät abmelden'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Auf deinem ersten Gerät'), findsOneWidget);
+    await tester.tap(find.text('Abmelden'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('mit dem Server verbunden sein'), findsOneWidget);
+    await aufhoeren(tester, v);
+  });
+
   testWidgets('Eingefügte Einladung füllt alle Felder', (tester) async {
     (Uri, String, String, String)? angelegt;
     await tester.pumpWidget(MaterialApp(
       home: StartSeite(
         onAnlegen: (a, s, e, n) async => angelegt = (a, s, e, n),
         onZurueckholen: (_, _) async {},
+        onKoppeln: (_) async {},
       ),
     ));
     final felder = find.byType(TextField);
@@ -661,7 +829,7 @@ void _tests() {
         if (speichern) gespeichert.add(was);
         return speichern;
       }
-      expect(was['sorte'], ['PDF oder Word', '*.pdf;*.docx']);
+      expect(was['sorte'], ['PDF, Word oder Excel', '*.pdf;*.docx;*.xlsx']);
       final a = antworten.removeAt(0);
       if (a is PlatformException) throw a;
       return a;
@@ -714,7 +882,7 @@ void _tests() {
       await meldungWeg(tester);
       await tester.tap(find.byTooltip('Bild oder Dokument senden'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Dokument (PDF oder Word)'));
+      await tester.tap(find.text('Dokument (PDF, Word, Excel)'));
       await tester.pump(const Duration(seconds: 1));
       await warten(tester);
       if (meldung != null) expect(find.textContaining(meldung), findsOneWidget);

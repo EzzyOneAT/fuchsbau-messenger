@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:libsignal/libsignal.dart';
 
+import '../code.dart';
 import 'code_bindung.dart';
 import 'signal_speicher.dart';
 import 'tresor.dart';
@@ -27,10 +28,15 @@ class SchonVerarbeitet implements Exception {
 /// Signal. Diese Klasse sorgt nur dafür, dass wir sie richtig benutzen:
 /// PQXDH für den Sitzungsaufbau, danach der Double Ratchet mit einem neuen
 /// Schlüssel für jede einzelne Nachricht.
+///
+/// Wie bei Signal haben die zwei Geräte eines Kontos dieselbe Identität, aber
+/// jedes seine eigenen Sitzungen. Ein Kontakt verschlüsselt darum für jedes
+/// Gerät einzeln. Wo hier „geraet“ steht, ist ein Code gemeint, beim zweiten
+/// Gerät mit „/2“ dahinter.
 class Krypto {
-  Krypto._(this._tresor, this._ich, this.regId, this.code)
+  Krypto._(this._tresor, this._ich, this.regId, this.code, this.geraet)
       : _sitzungen = SitzungsSpeicher(_tresor),
-        _identitaeten = IdentitaetsSpeicher(_tresor, _ich, regId),
+        _identitaeten = IdentitaetsSpeicher(_tresor, _ich, regId, code),
         _einmal = EinmalSpeicher(_tresor),
         _signiert = SigniertSpeicher(_tresor),
         _kyber = KyberSpeicher(_tresor);
@@ -39,6 +45,13 @@ class Krypto {
   final IdentityKeyPair _ich;
   final int regId;
   final String code;
+
+  /// Dieses Gerät. Beim ersten dasselbe wie [code].
+  final String geraet;
+  bool get istZweites => geraet != code;
+
+  /// Mein anderes Gerät. Ob es eines gibt, weiß Krypto nicht.
+  String get anderesGeraet => istZweites ? code : zweitesVon(code);
 
   final SitzungsSpeicher _sitzungen;
   final IdentitaetsSpeicher _identitaeten;
@@ -63,15 +76,33 @@ class Krypto {
 
   static Future<Krypto> neu(Tresor tresor) async {
     final ich = IdentityKeyPair.generate();
-    final zufall = Tresor.zufall(2);
-    final regId = ((zufall[0] << 8 | zufall[1]) % 16380) + 1;
+    final regId = _neueRegId();
     final code = await codeAusSchluessel(ich.publicKey);
     await tresor.transaktion(() async {
       tresor.schreiben('ich/schluessel', ich.serialize());
       tresor.schreiben('ich/reg_id', utf8.encode('$regId'));
       tresor.schreiben('ich/code', utf8.encode(code));
     });
-    return Krypto._(tresor, ich, regId, code);
+    return Krypto._(tresor, ich, regId, code, code);
+  }
+
+  static int _neueRegId() {
+    final zufall = Tresor.zufall(2);
+    return ((zufall[0] << 8 | zufall[1]) % 16380) + 1;
+  }
+
+  /// Der Anfang für den Tresor eines zweiten Geräts.
+  ({int regId, Map<String, Uint8List> eintraege}) fuerZweites() {
+    final regId = _neueRegId();
+    return (
+      regId: regId,
+      eintraege: {
+        'ich/schluessel': _ich.serialize(),
+        'ich/reg_id': utf8.encode('$regId'),
+        'ich/code': utf8.encode(code),
+        'ich/zweites': Uint8List.fromList([1]),
+      },
+    );
   }
 
   /// null, wenn im Tresor noch kein Konto liegt.
@@ -80,11 +111,13 @@ class Krypto {
     final regId = tresor.lesen('ich/reg_id');
     final code = tresor.lesen('ich/code');
     if (ich == null || regId == null || code == null) return null;
+    final konto = utf8.decode(code);
     return Krypto._(
       tresor,
       IdentityKeyPair.deserialize(bytes: ich),
       int.parse(utf8.decode(regId)),
-      utf8.decode(code),
+      konto,
+      tresor.lesen('ich/zweites') == null ? konto : zweitesVon(konto),
     );
   }
 
@@ -215,8 +248,9 @@ class Krypto {
   // Kontakte und Sitzungen
   // ---------------------------------------------------------------
 
-  Uint8List? identitaetVon(String code) =>
-      _tresor.lesen(IdentitaetsSpeicher.name(code));
+  Uint8List? identitaetVon(String code) => code == this.code
+      ? identitaet
+      : _tresor.lesen(IdentitaetsSpeicher.name(code));
 
   /// Prüft, ob der Schlüssel vom Server wirklich zum Code gehört, und merkt
   /// ihn sich für immer. false = Betrugsversuch oder Fehler am Server.
@@ -249,11 +283,21 @@ class Krypto {
           name.substring('kontakt/'.length),
       ];
 
-  static ProtocolAddress _adresse(String code) =>
-      ProtocolAddress(name: code, deviceId: 1);
+  static ProtocolAddress _adresse(String geraet) {
+    final code = kontoVon(geraet);
+    return ProtocolAddress(name: code, deviceId: geraet == code ? 1 : 2);
+  }
 
-  Future<bool> hatSitzung(String code) async {
-    final sitzung = await _sitzungen.loadSession(_adresse(code));
+  /// Gibt es überhaupt eine Sitzung, auch eine alte?
+  bool sitzungDa(String geraet) =>
+      _tresor.lesen(SitzungsSpeicher.name(_adresse(geraet))) != null;
+
+  /// Nur in einer Transaktion.
+  void sitzungVergessen(String geraet) =>
+      _tresor.schreiben(SitzungsSpeicher.name(_adresse(geraet)), null);
+
+  Future<bool> hatSitzung(String geraet) async {
+    final sitzung = await _sitzungen.loadSession(_adresse(geraet));
     return sitzung != null &&
         sitzung.hasUsableSenderChain(
           nowMillis: BigInt.from(DateTime.now().millisecondsSinceEpoch),
@@ -263,8 +307,9 @@ class Krypto {
   /// Beginnt eine Sitzung mit den Schlüsseln, die der Server geschickt hat.
   /// libsignal prüft dabei die Unterschriften. Der Server kann also keine
   /// eigenen Schlüssel hineinschmuggeln.
-  Future<void> sitzungAufbauen(String code, Map<String, dynamic> buendel) async {
-    final bekannt = identitaetVon(code);
+  Future<void> sitzungAufbauen(String geraet, Map<String, dynamic> buendel) async {
+    final bekannt = identitaetVon(kontoVon(geraet));
+    final adresse = _adresse(geraet);
     if (bekannt == null) {
       throw const KryptoFehler('Der Schlüssel dieses Kontakts ist nicht geprüft.');
     }
@@ -279,7 +324,7 @@ class Krypto {
           as Map<String, dynamic>;
       final paket = PreKeyBundle(
         registrationId: buendel['reg_id'] as int,
-        deviceId: 1,
+        deviceId: adresse.deviceId(),
         preKeyId: einmal?['id'] as int?,
         preKeyPublic:
             einmal == null ? null : base64Decode(einmal['schluessel'] as String),
@@ -293,10 +338,10 @@ class Krypto {
       );
       await _tresor.transaktion(
         () => SessionBuilder(
-          localAddress: _adresse(this.code),
+          localAddress: _adresse(this.geraet),
           sessionStore: _sitzungen,
           identityKeyStore: _identitaeten,
-        ).processPreKeyBundle(_adresse(code), paket),
+        ).processPreKeyBundle(adresse, paket),
       );
     } on KryptoFehler {
       rethrow;
@@ -307,7 +352,7 @@ class Krypto {
   }
 
   SessionCipher get _chiffre => SessionCipher(
-        localAddress: _adresse(code),
+        localAddress: _adresse(geraet),
         sessionStore: _sitzungen,
         identityKeyStore: _identitaeten,
         preKeyStore: _einmal,
@@ -319,25 +364,35 @@ class Krypto {
   // Ver- und entschlüsseln
   // ---------------------------------------------------------------
 
-  /// Verschlüsselt [inhalt] für jeden Empfänger einzeln, immer mit der eigenen
-  /// Sitzung. [speichern] bekommt jeden Geheimtext und läuft in derselben
-  /// Transaktion: Entweder ist danach alles gespeichert oder nichts.
+  /// Verschlüsselt [inhalt] für jedes Gerät einzeln, immer mit der eigenen
+  /// Sitzung. Mein anderes Gerät bekommt [fuerMich]. [speichern] bekommt jeden
+  /// Geheimtext und läuft in derselben Transaktion: Entweder ist danach alles
+  /// gespeichert oder nichts.
   Future<void> verschluesseln(
     List<String> empfaenger,
     Map<String, dynamic> inhalt, {
+    Map<String, dynamic>? fuerMich,
     required void Function(String an, int art, Uint8List geheim) speichern,
   }) async {
-    if (empfaenger.any((an) => identitaetVon(an) == null)) {
+    if (empfaenger.any((an) => identitaetVon(kontoVon(an)) == null)) {
       throw const KryptoFehler('Der Schlüssel dieses Kontakts ist nicht geprüft.');
     }
     final bytes = utf8.encode(jsonEncode(inhalt));
-    if (bytes.length > _maxInhalt) {
+    // Meine Kopie ist etwas länger, weil dabeisteht, an wen es ging.
+    final kopie =
+        fuerMich == null ? bytes : utf8.encode(jsonEncode(fuerMich));
+    if (empfaenger.any((an) => kontoVon(an) == code
+        ? kopie.length > _maxInhalt + 1000
+        : bytes.length > _maxInhalt)) {
       throw const KryptoFehler('Die Nachricht ist zu lang.');
     }
     try {
       await _tresor.transaktion(() async {
         for (final an in empfaenger) {
-          final ergebnis = await _chiffre.encrypt(_adresse(an), polstern(bytes));
+          final ergebnis = await _chiffre.encrypt(
+            _adresse(an),
+            polstern(kontoVon(an) == code ? kopie : bytes),
+          );
           // 3 = erste Nachricht einer Sitzung, 2 = alle weiteren
           speichern(an, ergebnis.isPreKeyMessage ? 3 : 2, ergebnis.ciphertext);
         }
@@ -357,7 +412,7 @@ class Krypto {
     Uint8List bytes,
     T Function(Map<String, dynamic> inhalt) verarbeiten,
   ) async {
-    if (identitaetVon(von) == null) {
+    if (identitaetVon(kontoVon(von)) == null) {
       throw const KryptoFehler('Nachricht von einem ungeprüften Schlüssel.');
     }
     try {

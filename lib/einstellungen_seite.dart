@@ -16,6 +16,7 @@ import 'sperre.dart';
 import 'status_seite.dart';
 import 'verbindung.dart';
 import 'version.dart';
+import 'zweites_geraet_seite.dart';
 
 /// Konto, Server und Benachrichtigungen.
 class EinstellungenSeite extends StatefulWidget {
@@ -147,6 +148,22 @@ class _EinstellungenSeiteState extends State<EinstellungenSeite>
     await widget.onAbmelden();
   }
 
+  /// Nur dieses zweite Gerät. Das Konto bleibt am ersten, wie es ist.
+  Future<void> _abmelden() async {
+    final ja = await nachfragen(
+      context,
+      'Dieses Gerät abmelden?',
+      'Dein Konto und die Chats werden hier gelöscht. Auf deinem ersten Gerät '
+          'bleibt alles.',
+      'Abmelden',
+    );
+    if (!ja || !mounted) return;
+    // Den Rest macht die App, sobald der Server es bestätigt.
+    if (!widget.verbindung.geraetAbmelden()) {
+      _meldung('Dafür muss die App mit dem Server verbunden sein.');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -194,14 +211,28 @@ class _EinstellungenSeiteState extends State<EinstellungenSeite>
                       ),
                     ),
                   ),
-                ListTile(
-                  leading: const Icon(Icons.save_outlined),
-                  title: const Text('Konto sichern'),
-                  subtitle: const Text('Für ein neues Gerät oder den Notfall'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () =>
-                      _oeffnen(SicherungSeite(verbindung: widget.verbindung)),
-                ),
+                if (!widget.verbindung.istZweites) ...[
+                  ListTile(
+                    leading: const Icon(Icons.devices_outlined),
+                    title: const Text('Zweites Gerät'),
+                    subtitle: Text(widget.verbindung.anderesDa
+                        ? 'Gekoppelt'
+                        : 'Dasselbe Konto auch am PC oder Tablet'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => _oeffnen(ZweitesGeraetSeite(
+                      konto: widget.konto,
+                      verbindung: widget.verbindung,
+                    )),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.save_outlined),
+                    title: const Text('Konto sichern'),
+                    subtitle: const Text('Für ein neues Gerät oder den Notfall'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () =>
+                        _oeffnen(SicherungSeite(verbindung: widget.verbindung)),
+                  ),
+                ],
                 ListTile(
                   leading: const Icon(Icons.block),
                   title: const Text('Blockierte Kontakte'),
@@ -289,11 +320,15 @@ class _EinstellungenSeiteState extends State<EinstellungenSeite>
                 ),
                 const Divider(height: 24),
                 ListTile(
-                  leading: const Icon(Icons.delete_outline),
-                  title: const Text('Konto löschen'),
+                  leading: Icon(widget.verbindung.istZweites
+                      ? Icons.logout
+                      : Icons.delete_outline),
+                  title: Text(widget.verbindung.istZweites
+                      ? 'Dieses Gerät abmelden'
+                      : 'Konto löschen'),
                   iconColor: Farben.warnung,
                   textColor: Farben.warnung,
-                  onTap: _loeschen,
+                  onTap: widget.verbindung.istZweites ? _abmelden : _loeschen,
                 ),
               ],
             ),

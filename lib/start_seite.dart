@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'code.dart';
 import 'farben.dart';
+import 'koppeln_seite.dart';
+import 'koppelung.dart';
 import 'leitung.dart';
 import 'server_felder.dart';
 import 'sicherung_seite.dart';
@@ -22,10 +24,18 @@ class StartSeite extends StatefulWidget {
   /// Holt ein Konto aus einer Sicherung zurück.
   final Future<void> Function(Uint8List datei, String passwort) onZurueckholen;
 
+  /// Übernimmt ein Konto von einem anderen Gerät, das es behält.
+  final Future<void> Function(Koppelung koppelung) onKoppeln;
+
+  /// Wurde dieses Gerät gerade abgemeldet?
+  final bool abgemeldet;
+
   const StartSeite({
     super.key,
     required this.onAnlegen,
     required this.onZurueckholen,
+    required this.onKoppeln,
+    this.abgemeldet = false,
   });
 
   @override
@@ -65,6 +75,19 @@ class _StartSeiteState extends State<StartSeite> {
       context,
       MaterialPageRoute<void>(
         builder: (_) => WiederherstellenSeite(onHolen: widget.onZurueckholen),
+      ),
+    );
+  }
+
+  void _koppeln() {
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => KoppelnSeite(
+          onKoppeln: widget.onKoppeln,
+          adresse: _serverFeld.text,
+          code: _codeFeld.text,
+        ),
       ),
     );
   }
@@ -160,6 +183,13 @@ class _StartSeiteState extends State<StartSeite> {
               textAlign: TextAlign.center,
               style: TextStyle(color: Farben.minze),
             ),
+            if (widget.abgemeldet) ...[
+              const SizedBox(height: 12),
+              const Text(
+                'Dieses Gerät wurde abgemeldet. Hier ist nichts mehr gespeichert.',
+                textAlign: TextAlign.center,
+              ),
+            ],
             const SizedBox(height: 20),
             TextField(
               controller: _nameFeld,
@@ -187,6 +217,10 @@ class _StartSeiteState extends State<StartSeite> {
             TextButton(
               onPressed: _laedt ? null : _zurueckholen,
               child: const Text('Ich habe eine Sicherung'),
+            ),
+            TextButton(
+              onPressed: _laedt ? null : _koppeln,
+              child: const Text('Mit meinem Handy koppeln'),
             ),
           ],
         ),

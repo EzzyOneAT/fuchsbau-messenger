@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'gruppe.dart';
 import 'krypto/tresor.dart';
@@ -64,6 +65,26 @@ class Gruppen {
         if (!identical(neu, alt)) schreiben(neu);
         return neu;
       });
+
+  // Als Chef aufgelöst, aber der Server hat es vielleicht nicht gehört. Mein
+  // anderes Gerät kennt die Gruppe vielleicht auch noch.
+  bool aufgeloest(String id) => _tresor.lesen('aufgeloest/$id') != null;
+
+  Future<void> aufloesen(String id) => _tresor.transaktion(
+      () async => _tresor.schreiben('aufgeloest/$id', Uint8List.fromList([1])));
+
+  Future<void> aufgeloesteVergessen(Iterable<String> nochAmServer) async {
+    final weg = [
+      for (final name in _tresor.namen('aufgeloest/'))
+        if (!nochAmServer.contains(name.split('/')[1])) name,
+    ];
+    if (weg.isEmpty) return;
+    await _tresor.transaktion(() async {
+      for (final name in weg) {
+        _tresor.schreiben(name, null);
+      }
+    });
+  }
 
   Future<void> anlegen(Gruppe g) => _tresor.transaktion(() async => schreiben(g));
 }
