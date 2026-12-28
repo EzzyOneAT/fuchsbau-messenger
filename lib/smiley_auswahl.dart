@@ -9,7 +9,8 @@ import 'smileys.dart';
 /// wenig anders aus.
 class SmileyAuswahl extends StatelessWidget {
   final SmileyFeld feld;
-  const SmileyAuswahl({super.key, required this.feld});
+  final Widget sticker; // die eigenen, im zweiten Reiter
+  const SmileyAuswahl({super.key, required this.feld, required this.sticker});
 
   // Nur welche, die auch ältere Handys kennen.
   static const _gewoehnliche = [
@@ -34,7 +35,7 @@ class SmileyAuswahl extends StatelessWidget {
   Widget build(BuildContext context) {
     final hoehe = (MediaQuery.sizeOf(context).height * 0.38).clamp(180.0, 320.0);
     return DefaultTabController(
-      length: 1 + _gewoehnliche.length,
+      length: 2 + _gewoehnliche.length,
       child: Container(
         height: hoehe,
         color: Farben.leiste,
@@ -48,6 +49,13 @@ class SmileyAuswahl extends StatelessWidget {
                     dividerColor: Colors.transparent,
                     tabs: [
                       const Tab(height: 44, child: SmileyBild('fuchs', groesse: 28)),
+                      const Tab(
+                        height: 44,
+                        child: Icon(
+                          Icons.sticky_note_2_outlined,
+                          semanticLabel: 'Eigene Sticker',
+                        ),
+                      ),
                       for (final gruppe in _gewoehnliche)
                         Tab(height: 44, child: _emoji(_bunt(gruppe).first, 22)),
                     ],
@@ -67,6 +75,7 @@ class SmileyAuswahl extends StatelessWidget {
                     for (final name in Smileys.alle)
                       (Smileys.zeichen(name), SmileyBild(name, groesse: 46)),
                   ]),
+                  sticker,
                   for (final gruppe in _gewoehnliche)
                     _gitter(48, [
                       for (final z in _bunt(gruppe)) (z, _emoji(z, 28)),

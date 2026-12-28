@@ -12,6 +12,7 @@ import 'link.dart';
 import 'nachricht.dart';
 import 'profilbilder.dart';
 import 'status.dart';
+import 'stickersammlung.dart';
 import 'verteiler.dart';
 import 'ton.dart';
 
@@ -106,6 +107,7 @@ class Postfach {
       for (final MapEntry(key: code, value: liste) in _chats.entries)
         for (final n in liste)
           if (n.anhang != null) '${code}_${n.id}',
+      ...sticker.dateinamen,
     });
   }
 
@@ -114,6 +116,7 @@ class Postfach {
   final Gruppen gruppen;
   late final profilbilder = Profilbilder(_tresor, () => _jetzt);
   late final status = Statusliste(_tresor, () => _jetzt);
+  late final sticker = Stickersammlung(_tresor, dateien);
 
   /// Alles, was die Kontakte von mir haben sollen.
   late final List<Verteiler> geteilt = [profilbilder, status];
@@ -251,6 +254,30 @@ class Postfach {
         ),
       );
 
+  /// Verschickt einen Sticker aus der eigenen Sammlung.
+  Future<List<Umschlag>> stickerSchreiben(
+    String chat,
+    List<String> an,
+    SauberesBild bild,
+  ) =>
+      _anhangSchreiben(
+        chat,
+        an,
+        '',
+        bild.bytes,
+        (schluessel, stuecke) => Sticker(
+          schluessel: schluessel,
+          stuecke: stuecke,
+          groesse: bild.bytes.length,
+          da: true,
+          breite: bild.breite,
+          hoehe: bild.hoehe,
+        ),
+      );
+
+  /// Das sehen nur Versionen, die noch keine Sticker kennen.
+  static const _stickerErsatz = '[Sticker: Dafür brauchst du die neueste Version]';
+
   /// Der Inhalt bekommt eine eigene verschlüsselte Datei. Der Schlüssel dafür
   /// steht nur in der (verschlüsselten) Nachricht.
   Future<List<Umschlag>> _anhangSchreiben(
@@ -302,7 +329,7 @@ class Postfach {
         'art': 'text',
         'id': id,
         'gruppe': ?(inGruppe ? chat : null),
-        'text': text,
+        'text': anhang is Sticker ? _stickerErsatz : text,
         'zeit': jetzt.millisecondsSinceEpoch,
         'frist': frist.dauer.inSeconds,
         'nachLesen': nachLesen,
@@ -666,6 +693,11 @@ class Postfach {
           Aufnahme() => a.groesse.isEven &&
               Ton.dauer(a.groesse) <= Ton.laengstens &&
               a.wellenform.length == Ton.balken,
+          Sticker() => a.groesse <= Sticker.hoechstens &&
+              a.breite >= 1 &&
+              a.breite <= Sticker.kante &&
+              a.hoehe >= 1 &&
+              a.hoehe <= Sticker.kante,
         };
     if (!passt) throw const FormatException('anhang');
     return a;
@@ -688,15 +720,17 @@ class Postfach {
     final zeit = gesendet.isAfter(jetzt) ? jetzt : gesendet;
     final ablauf = zeit.add(_dauer(inhalt['frist']));
     if (!ablauf.isAfter(jetzt)) return null;
+    final text = inhalt['text'] as String;
+    final anhang = _anhangPruefen(inhalt);
     return Nachricht(
       id: id,
       nr: _naechsteNummer(),
       eigene: false,
-      text: inhalt['text'] as String,
+      text: anhang is Sticker ? '' : text,
       zeit: zeit,
       ablauf: ablauf,
       nachLesen: inhalt['nachLesen'] == true,
-      anhang: _anhangPruefen(inhalt),
+      anhang: anhang,
       von: von,
     );
   }
@@ -738,7 +772,7 @@ class Postfach {
   Future<List<Umschlag>> gesehen(String chat, Set<String> ids) async {
     DateTime bis(Nachricht n) {
       final ende = _jetzt.add(switch (n.anhang) {
-        null => Frist.nachlesezeit,
+        null || Sticker() => Frist.nachlesezeit,
         Bild() => Frist.bildzeit,
         // Eine Aufnahme muss man auch zu Ende hören können.
         final Aufnahme a => Frist.nachlesezeit + Ton.dauer(a.groesse),

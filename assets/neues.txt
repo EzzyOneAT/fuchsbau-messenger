@@ -1,3 +1,8 @@
+# 0.11.3
+Neu
+- Eigene Sticker: In der Smiley-Auswahl gibt es einen neuen Reiter. Dort machst du aus jedem Bild einen Sticker, am schönsten mit durchsichtigem Hintergrund. Antippen verschickt ihn, lange drücken löscht ihn. Freunde brauchen auch diese Version.
+- Neue Smileys: bekifft, Joint und Hanfblatt.
+
 # 0.11.2
 Sicherer
 - Die Verschlüsselungs-Bibliothek von Signal ist auf dem neuesten Stand. Sie schließt eine kleine Sicherheitslücke, vor allem für Windows.

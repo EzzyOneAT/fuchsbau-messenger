@@ -123,6 +123,7 @@ class Testfuchs {
   String zeile(Nachricht n) => switch (n.anhang) {
         null => n.text,
         final Bild b => '[Bild ${b.breite} x ${b.hoehe}] ${n.text}'.trim(),
+        Sticker() => '[Sticker]',
         final Aufnahme a =>
           '[Sprachnachricht ${Ton.text(Ton.dauer(a.groesse))}]',
       };

@@ -19,6 +19,7 @@ import 'sicherheit_seite.dart';
 import 'smiley_auswahl.dart';
 import 'smiley_text.dart';
 import 'status.dart';
+import 'sticker_auswahl.dart';
 import 'ton.dart';
 import 'ton_anzeige.dart';
 import 'tongeraet.dart';
@@ -137,6 +138,12 @@ class _ChatSeiteState extends State<ChatSeite> {
     if (text == null) return;
     final fehler =
         await widget.verbindung.bildSenden(widget.partner, text, bild);
+    if (fehler != null) _meldung(fehler);
+  }
+
+  Future<void> _stickerSenden(String id) async {
+    if (!_erlaubt) return;
+    final fehler = await widget.verbindung.stickerSenden(widget.partner, id);
     if (fehler != null) _meldung(fehler);
   }
 
@@ -410,7 +417,16 @@ class _ChatSeiteState extends State<ChatSeite> {
                   else ...[
                     _eingabe(_erlaubt),
                     if (_smileys)
-                      TextFieldTapRegion(child: SmileyAuswahl(feld: _textFeld)),
+                      TextFieldTapRegion(
+                        child: SmileyAuswahl(
+                          feld: _textFeld,
+                          sticker: StickerGitter(
+                            sammlung: widget.verbindung.sticker,
+                            onSenden: _stickerSenden,
+                            onFehler: _meldung,
+                          ),
+                        ),
+                      ),
                   ],
                 ],
               ),
@@ -483,7 +499,7 @@ class _ChatSeiteState extends State<ChatSeite> {
                   nachricht.eigene ||
                   nachricht.gesehen ||
                   !(nachricht.anhang?.da ?? true) ||
-                  (nachricht.nachLesen && nachricht.anhang != null)
+                  (nachricht.nachLesen && (nachricht.anhang?.verdeckt ?? false))
               ? null
               : () => widget.verbindung.angezeigt(widget.partner, nachricht.id),
           child: _markierbar(nachricht, markieren),
@@ -548,6 +564,11 @@ class _ChatSeiteState extends State<ChatSeite> {
 
   Widget _blase(Nachricht nachricht) {
     final eigene = nachricht.eigene;
+    final farbe = nachricht.anhang is Sticker
+        ? Colors.transparent
+        : eigene
+            ? Farben.eigeneBlase
+            : Farben.fremdeBlase;
     return Align(
       alignment: eigene ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
@@ -555,7 +576,7 @@ class _ChatSeiteState extends State<ChatSeite> {
         margin: const EdgeInsets.symmetric(vertical: 4),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         decoration: BoxDecoration(
-          color: eigene ? Farben.eigeneBlase : Farben.fremdeBlase,
+          color: farbe,
           // Die spitze Ecke zeigt zu dem, der geschrieben hat.
           borderRadius: BorderRadius.circular(18).copyWith(
             bottomRight: eigene ? const Radius.circular(4) : null,
@@ -584,6 +605,7 @@ class _ChatSeiteState extends State<ChatSeite> {
                       : _verdecktesBild(nachricht, bild),
                 ],
               final Aufnahme ton => [_ton(nachricht, ton)],
+              final Sticker sticker => [_sticker(nachricht, sticker)],
               null => const [],
             },
             if (nachricht.text.isNotEmpty)
@@ -617,6 +639,23 @@ class _ChatSeiteState extends State<ChatSeite> {
       ),
     );
   }
+
+  Widget _sticker(Nachricht nachricht, Sticker sticker) => SizedBox.square(
+        dimension: 160,
+        child: sticker.da
+            ? BildAnzeige(
+                key: ValueKey('sticker-${nachricht.id}'),
+                verbindung: widget.verbindung,
+                partner: widget.partner,
+                nachricht: nachricht,
+                bildpunkte: Sticker.kante,
+              )
+            : const Center(
+                child: CircularProgressIndicator(
+                  semanticsLabel: 'Sticker wird geladen',
+                ),
+              ),
+      );
 
   Widget _ton(Nachricht nachricht, Aufnahme ton) {
     final fortschritt = widget.verbindung.fortschritt(nachricht.id);
@@ -728,7 +767,7 @@ class _ChatSeiteState extends State<ChatSeite> {
     final wartetAufLesen = nachricht.nachLesen && !nachricht.gesehen;
     final rest = wartetAufLesen
         ? switch (nachricht.anhang) {
-            null => 'bis zum Lesen',
+            null || Sticker() => 'bis zum Lesen',
             Bild() => 'bis zum Ansehen',
             Aufnahme() => 'bis zum Anhören',
           }

@@ -9,7 +9,7 @@ enum Stand {
   abgelehnt,
 }
 
-/// Etwas, das mit einer Nachricht mitkommt: ein Bild oder eine Aufnahme. Der
+/// Etwas, das mit einer Nachricht mitkommt: Bild, Aufnahme oder Sticker. Der
 /// Inhalt liegt verschlüsselt in einer eigenen Datei (siehe dateien.dart).
 sealed class Anhang {
   final Uint8List schluessel;
@@ -26,6 +26,12 @@ sealed class Anhang {
 
   Anhang alsDa();
 
+  /// So heißt er in einer Nachricht.
+  String get art;
+
+  /// Bild und Aufnahme gelten erst als gelesen, wenn man sie öffnet.
+  bool get verdeckt => true;
+
   Map<String, dynamic> zuJson() => {
         'schluessel': base64Encode(schluessel),
         'stuecke': stuecke,
@@ -33,15 +39,15 @@ sealed class Anhang {
         'da': da,
       };
 
-  /// In einer Nachricht steht der Anhang unter „bild“ oder „ton“.
   static Anhang? ausNachricht(Map<String, dynamic> d) => switch (d) {
         {'bild': final Map<String, dynamic> bild} => Bild.ausJson(bild),
         {'ton': final Map<String, dynamic> ton} => Aufnahme.ausJson(ton),
+        {'sticker': final Map<String, dynamic> s} => Sticker.ausJson(s),
         _ => null,
       };
 
   Map<String, dynamic> inNachricht({bool? da}) => {
-        this is Bild ? 'bild' : 'ton': {...zuJson(), 'da': da ?? this.da},
+        art: {...zuJson(), 'da': da ?? this.da},
       };
 }
 
@@ -57,6 +63,9 @@ class Bild extends Anhang {
     required this.breite,
     required this.hoehe,
   });
+
+  @override
+  String get art => 'bild';
 
   @override
   Bild alsDa() => Bild(
@@ -95,6 +104,9 @@ class Aufnahme extends Anhang {
   });
 
   @override
+  String get art => 'ton';
+
+  @override
   Aufnahme alsDa() => Aufnahme(
         schluessel: schluessel,
         stuecke: stuecke,
@@ -113,6 +125,53 @@ class Aufnahme extends Anhang {
         groesse: d['groesse'] as int,
         da: d['da'] == true,
         wellenform: base64Decode(d['wellenform'] as String),
+      );
+}
+
+/// Ein selbst gemachter Sticker: ein kleines PNG, das man sofort sieht.
+class Sticker extends Anhang {
+  final int breite;
+  final int hoehe;
+
+  const Sticker({
+    required super.schluessel,
+    required super.stuecke,
+    required super.groesse,
+    required super.da,
+    required this.breite,
+    required this.hoehe,
+  });
+
+  static const kante = 384; // höchstens so breit und hoch, in Bildpunkten
+  static const hoechstens = 700 * 1000; // Bytes, mehr kann es nicht werden
+
+  @override
+  String get art => 'sticker';
+
+  @override
+  bool get verdeckt => false;
+
+  @override
+  Sticker alsDa() => Sticker(
+        schluessel: schluessel,
+        stuecke: stuecke,
+        groesse: groesse,
+        da: true,
+        breite: breite,
+        hoehe: hoehe,
+      );
+
+  @override
+  Map<String, dynamic> zuJson() =>
+      {...super.zuJson(), 'breite': breite, 'hoehe': hoehe};
+
+  static Sticker ausJson(Map<String, dynamic> d) => Sticker(
+        schluessel: base64Decode(d['schluessel'] as String),
+        stuecke: d['stuecke'] as int,
+        groesse: d['groesse'] as int,
+        da: d['da'] == true,
+        breite: d['breite'] as int,
+        hoehe: d['hoehe'] as int,
       );
 }
 

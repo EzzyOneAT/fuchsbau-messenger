@@ -246,6 +246,18 @@ Der Server sieht: dass ein Bild kommt und ungefähr, wie groß es ist.
 
 Der Server sieht ungefähr, wie lang eine Sprachnachricht ist.
 
+## Sticker
+
+- Smiley-Auswahl → zweiter Reiter. Aus jedem JPG, PNG oder WebP wird ein PNG mit
+  höchstens 384 x 384 Bildpunkten. Animationen gehen nicht, nur ihr erstes Bild.
+- Höchstens 60 pro Gerät. Sie liegen verschlüsselt auf der Festplatte und sind
+  bei „Konto sichern“ NICHT dabei.
+- Verschickt gehen sie denselben Weg wie ein Bild, löschen sich aber nach der
+  Frist des Chats. Weil man sie sofort sieht, nimmt die App nur kleine PNG an.
+- Versionen vor 0.11.3 zeigen stattdessen einen kurzen Text.
+
+Der Server sieht: dass etwas in der Größe eines kleinen Bildes kommt.
+
 ## Smileys
 
 - Die eigenen sind selbst gezeichnet (`smileys/*.svg`) und liegen als Bilder in

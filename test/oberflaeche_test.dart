@@ -63,6 +63,13 @@ class _MitKontakt extends Verbindung {
     return fehler;
   }
 
+  final stickerNummern = <String>[];
+  @override
+  Future<String?> stickerSenden(String chat, String id) async {
+    stickerNummern.add(id);
+    return null;
+  }
+
   final geaendert = <String>[];
   @override
   Future<String?> fristAendern(String chat, Set<String> ids, Frist frist) async {
@@ -500,6 +507,58 @@ void _tests() {
     await warten(tester);
     expect(v.geaendert, ['nachricht-1 stunde1']);
     expect(find.text('Löschfrist geändert.'), findsOneWidget);
+    await aufhoeren(tester, v);
+  });
+
+  testWidgets('Sticker: anlegen, verschicken, löschen', (tester) async {
+    final antworten = <Object?>[
+      null, // nichts ausgesucht
+      Uint8List.fromList(utf8.encode('kein Bild')),
+      File('assets/bilder/hintergrund_handy.png').readAsBytesSync(),
+    ];
+    const kanal = MethodChannel('fuchsbau/bilder');
+    final bote = tester.binding.defaultBinaryMessenger;
+    bote.setMockMethodCallHandler(kanal, (_) async => antworten.removeAt(0));
+    addTearDown(() => bote.setMockMethodCallHandler(kanal, null));
+    final krypto = (await tester.runAsync(() => Krypto.neu(Tresor.imSpeicher())))!;
+    addTearDown(() => krypto.tresor.dateiOrdner.deleteSync(recursive: true));
+    final v = _MitKontakt()..starten(testKonto(krypto), krypto);
+    await tester.pumpWidget(
+      MaterialApp(home: ChatSeite(verbindung: v, partner: partner)),
+    );
+    await tester.tap(find.byTooltip('Smileys'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.sticky_note_2_outlined));
+    await tester.pumpAndSettle();
+    final meiner = find.bySemanticsLabel('Eigener Sticker');
+    for (final meldung in [null, 'Format geht noch nicht']) {
+      await tester.tap(find.byTooltip('Neuer Sticker'));
+      await warten(tester);
+      expect(meiner, findsNothing);
+      if (meldung != null) expect(find.textContaining(meldung), findsOneWidget);
+    }
+    await tester.tap(find.byTooltip('Neuer Sticker'));
+    for (var i = 0; i < 40 && meiner.evaluate().isEmpty; i++) {
+      await warten(tester);
+    }
+    expect(meiner, findsOneWidget);
+
+    await tester.tap(meiner);
+    await warten(tester);
+    expect(v.stickerNummern, v.sticker!.alle);
+
+    await tester.longPress(meiner);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Abbrechen'));
+    await tester.pumpAndSettle();
+    expect(meiner, findsOneWidget);
+    await tester.longPress(meiner);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Löschen'));
+    await tester.pumpAndSettle();
+    await warten(tester);
+    expect(meiner, findsNothing);
+    expect(v.sticker!.alle, isEmpty);
     await aufhoeren(tester, v);
   });
 

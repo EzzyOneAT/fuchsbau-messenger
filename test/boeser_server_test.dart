@@ -10,6 +10,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fuchsbau_messenger/bild_saeubern.dart';
 import 'package:fuchsbau_messenger/frist.dart';
 import 'package:fuchsbau_messenger/gruppe.dart';
 import 'package:fuchsbau_messenger/krypto/code_bindung.dart';
@@ -688,6 +689,35 @@ void main() {
     expect(b.krypto.tresor.dateiOrdner.listSync(), isEmpty);
     expect(a.krypto.tresor.dateiOrdner.listSync(), isEmpty);
     bericht.zeile('OK  Sprachnachricht kommt unverändert an und löscht sich');
+  });
+
+  test('Sticker: kommt an, der Spion sieht nichts, am Server bleibt nichts', () async {
+    final (a, b) = await zweiFreunde();
+    final png = File('assets/smileys/bekifft.png').readAsBytesSync();
+    await a.verbindung.sticker!.hinzufuegen(png);
+    final id = a.verbindung.sticker!.alle.single;
+    expect(await a.verbindung.stickerSenden(b.code, id), isNull);
+    expect(await a.verbindung.stickerSenden(b.code, 'gibt-es-nicht'), isNotNull);
+    await warte(() => b.verbindung.chat(a.code).lastOrNull?.anhang?.da ?? false);
+    final n = b.verbindung.chat(a.code).single;
+    expect(n.anhang, isA<Sticker>());
+    expect(await b.verbindung.bildLesen(a.code, n), bildSaeubern(png).bytes);
+    await warte(() => Directory('${ordner.path}/dateien').listSync().isEmpty);
+    for (final m in RegExp(r'"(?:daten|inhalt)": ?"([^"]+)"')
+        .allMatches(spion.mitschnitt.toString())) {
+      expect(enthaelt(base64Decode(m[1]!), ascii.encode('IHDR')), isFalse);
+      expect(enthaelt(base64Decode(m[1]!), ascii.encode('sticker')), isFalse);
+    }
+
+    // Ein verändertes Stück fällt auf.
+    spion.zurApp = (p) {
+      if (p['typ'] != 'datei_stueck') return [p];
+      final daten = base64Decode(p['daten'] as String);
+      return [{...p, 'daten': base64Encode(veraendert(daten, 99))}];
+    };
+    await a.verbindung.stickerSenden(b.code, id);
+    await warte(() => b.chatMit(a).any((t) => t.contains('ungültig')));
+    bericht.zeile('OK  Sticker kommt gleich an, Spion sieht nichts, Fälschung fällt auf');
   });
 
   group('Gruppen', () {

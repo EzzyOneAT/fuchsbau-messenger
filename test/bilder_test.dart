@@ -32,6 +32,7 @@ import 'package:fuchsbau_messenger/sicherung_seite.dart';
 import 'package:fuchsbau_messenger/sperre.dart';
 import 'package:fuchsbau_messenger/start_seite.dart';
 import 'package:fuchsbau_messenger/status.dart';
+import 'package:fuchsbau_messenger/stickersammlung.dart';
 import 'package:fuchsbau_messenger/status_seite.dart';
 import 'package:fuchsbau_messenger/ton.dart';
 import 'package:fuchsbau_messenger/update.dart';
@@ -280,6 +281,53 @@ void _tests() {
       ];
   }
 
+  /// Zwei Sticker im Chat, einer davon noch unterwegs, und drei eigene.
+  Future<Verbindung> mitStickern(WidgetTester tester) async {
+    final krypto = (await tester.runAsync(() async {
+      final jetzt = DateTime.now().toUtc();
+      final tresor = Tresor.imSpeicher();
+      final krypto = await Krypto.neu(tresor);
+      final dateien = Dateien(tresor.dateiOrdner);
+      Uint8List png(String name) =>
+          File('assets/smileys/$name.png').readAsBytesSync();
+      final sammlung = Stickersammlung(tresor, dateien);
+      for (final name in ['taube_cool', 'axolotl_party', 'panik']) {
+        await sammlung.hinzufuegen(png(name));
+      }
+      for (final (nr, name) in ['bekifft', 'hanfblatt', 'joint'].indexed) {
+        final d = await dateien.ablegen(anna, 'sticker-$nr', png(name));
+        await tresor.transaktion(() async => tresor.schreiben(
+              'chat/$anna/sticker-$nr',
+              utf8.encode(jsonEncode(Nachricht(
+                id: 'sticker-$nr',
+                nr: nr,
+                eigene: nr == 1,
+                text: '',
+                zeit: jetzt,
+                ablauf: jetzt.add(const Duration(hours: 24)),
+                stand: Stand.zugestellt,
+                anhang: Sticker(
+                  schluessel: d.schluessel,
+                  stuecke: d.stuecke,
+                  groesse: png(name).length,
+                  breite: 216,
+                  hoehe: 216,
+                  da: nr != 2,
+                ),
+              ).zuJson())),
+            ));
+      }
+      return krypto;
+    }))!;
+    addTearDown(() => krypto.tresor.dateiOrdner.deleteSync(recursive: true));
+    return Verbindung()
+      ..starten(konto, krypto)
+      ..verbunden = true
+      ..kontakte = const [
+        Kontakt(code: anna, name: 'Anna', online: true, geprueft: true),
+      ];
+  }
+
   Future<void> nichts() async {}
   final seiten = <String, Widget Function(Verbindung)>{
     'start': (_) => StartSeite(
@@ -328,6 +376,7 @@ void _tests() {
     'smileys': (v) => ChatSeite(verbindung: v, partner: anna),
     'profil_blatt': (v) => ChatSeite(verbindung: v, partner: anna),
     'profil_blatt_fremd': (v) => ChatSeite(verbindung: v, partner: bau),
+    'sticker': (v) => ChatSeite(verbindung: v, partner: anna),
     'markiert': (v) => ChatSeite(verbindung: v, partner: anna),
     'frist': (v) => ChatSeite(verbindung: v, partner: anna),
     'gruppe': (v) => GruppeSeite(verbindung: v, id: bau),
@@ -390,6 +439,8 @@ void _tests() {
 
         final v = name.contains('bild')
             ? await mitBildern(tester)
+            : name == 'sticker'
+            ? await mitStickern(tester)
             : await beispiel(
                 tester,
                 leer: name == 'leer',
@@ -432,6 +483,14 @@ void _tests() {
           await tester.tap(find.byTooltip('Smileys'));
           await tester.pump();
         }
+        if (name == 'sticker') {
+          await tester.pump();
+          await tester.tap(find.byTooltip('Smileys'));
+          await tester.pump();
+          await tester.tap(find.byIcon(Icons.sticky_note_2_outlined));
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 1));
+        }
         if (name.startsWith('profil_blatt')) {
           await tester.pump();
           final wer = find.text(name == 'profil_blatt' ? 'Anna' : '~Clara').first;
@@ -468,7 +527,7 @@ void _tests() {
           await tester.tap(find.text('Bild auswählen'));
         }
         // Jedes Stück eines Bildes braucht eine eigene Runde.
-        for (var i = 0; i < (name.contains(RegExp('bild|profil')) ? 60 : 8); i++) {
+        for (var i = 0; i < (name.contains(RegExp('bild|profil|sticker')) ? 60 : 8); i++) {
           await tester.runAsync(
             () => Future<void>.delayed(const Duration(milliseconds: 20)),
           );

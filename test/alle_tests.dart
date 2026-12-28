@@ -14,6 +14,7 @@ import 'profilbilder_test.dart' as profil;
 import 'sicherung_test.dart' as sicherung;
 import 'smileys_test.dart' as smileys;
 import 'status_test.dart' as status;
+import 'sticker_test.dart' as sticker;
 import 'update_test.dart' as update;
 
 void main() {
@@ -26,6 +27,7 @@ void main() {
     group('Profilbilder', profil.main);
     group('Status', status.main);
     group('Smileys', smileys.main);
+    group('Sticker', sticker.main);
     group('Sicherung', sicherung.main);
     group('Updates', update.main);
     group('Böser Server', server.main);

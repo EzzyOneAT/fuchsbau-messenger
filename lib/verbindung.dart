@@ -20,6 +20,7 @@ import 'nachricht.dart';
 import 'postfach.dart';
 import 'sicherung.dart';
 import 'status.dart';
+import 'stickersammlung.dart';
 import 'uebertragung.dart';
 import 'updater.dart';
 import 'verteiler.dart';
@@ -713,9 +714,12 @@ class Verbindung extends ChangeNotifier {
 
   /// Entschlüsselt ein Bild zum Anzeigen. Es wird nirgends gespeichert.
   /// Wirft [DateiFehler] oder [BildFehler], wenn etwas nicht stimmt.
-  Future<Uint8List> bildLesen(String code, Nachricht n) async =>
-      // Auch Bilder von anderen prüfen, bevor das Handy sie auspackt.
-      bildSaeubern(await anhangLesen(code, n)).bytes;
+  Future<Uint8List> bildLesen(String code, Nachricht n) async {
+    final roh = await anhangLesen(code, n);
+    // Auch Bilder von anderen prüfen, bevor das Handy sie auspackt.
+    return (n.anhang is Sticker ? Stickersammlung.pruefen : bildSaeubern)(roh)
+        .bytes;
+  }
 
   /// Gleich wird ein Bild gezeigt: Ab jetzt läuft die Zeit, und der Absender
   /// löscht seine Kopie. false heißt: Das ließ sich nicht speichern. Dann darf
@@ -978,6 +982,22 @@ class Verbindung extends ChangeNotifier {
     }
     return sauber;
   }
+
+  // ---------------------------------------------------------------
+  // Sticker
+  // ---------------------------------------------------------------
+
+  /// Die eigenen, oder null ohne Konto.
+  Stickersammlung? get sticker => _postfach?.sticker;
+
+  Future<String?> stickerSenden(String chat, String id) => _verschicken(
+        chat,
+        (postfach, an) async => postfach.stickerSchreiben(
+          chat,
+          an,
+          await postfach.sticker.lesen(id),
+        ),
+      );
 
   Future<String?> tonSenden(String chat, Uint8List ton) =>
       _verschicken(chat, (postfach, an) => postfach.tonSchreiben(chat, an, ton));

@@ -15,6 +15,7 @@ class Smileys {
     ...['taube_cool', 'taube_doof', 'revolver', 'messer', 'messer_blut', 'bombe'],
     ...['totenkopf', 'herz', 'feuer', 'bier', 'himbeere', 'aubergine', 'banane'],
     ...['gurke', 'karotte', 'spargel', 'wurst', 'kaktus', 'pilz', 'rakete'],
+    ...['bekifft', 'joint', 'hanfblatt'],
   ];
 
   static final muster = RegExp(':(${alle.join('|')}):');
