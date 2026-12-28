@@ -8,6 +8,9 @@ import 'bausteine.dart';
 import 'bild_saeubern.dart';
 import 'bild_seite.dart';
 import 'bildwahl.dart';
+import 'dateien.dart';
+import 'dateiwahl.dart';
+import 'dokument.dart';
 import 'farben.dart';
 import 'frist.dart';
 import 'gruppe.dart';
@@ -41,10 +44,11 @@ class _ChatSeiteState extends State<ChatSeite> {
   final _textFeld = SmileyFeld();
   final _fokus = FocusNode();
   final _spieler = Spieler();
-  bool _waehlt = false; // Bildauswahl oder Kamera sind offen.
+  bool _waehlt = false; // Auswahl oder Kamera sind offen.
   bool _nimmtAuf = false;
   bool _smileys = false; // Die Auswahl ist offen.
-  final _markiert = <String>{}; // Nummern eigener Nachrichten
+  final _markiert = <String>{}; // Nummern der Nachrichten
+  String? _antwortAuf; // Auf diese Nachricht antworte ich gerade.
 
   @override
   void initState() {
@@ -99,12 +103,33 @@ class _ChatSeiteState extends State<ChatSeite> {
     final text = _textFeld.nachricht;
     if (text.isEmpty) return;
     _textFeld.clear();
-    final fehler =
-        await widget.verbindung.nachrichtSenden(widget.partner, text);
-    if (fehler == null || !mounted) return;
+    final ok = await _verschicken(
+      (auf) => widget.verbindung
+          .nachrichtSenden(widget.partner, text, antwortAuf: auf),
+    );
     // Hat nicht geklappt: Text zurückgeben, damit nichts verloren geht.
-    if (_textFeld.text.isEmpty) _textFeld.nachricht = text;
+    if (!ok && mounted && _textFeld.text.isEmpty) _textFeld.nachricht = text;
+  }
+
+  /// Sendet etwas, wenn gewünscht als Antwort. false, wenn es nicht geht.
+  Future<bool> _verschicken(
+    Future<String?> Function(String? antwortAuf) senden,
+  ) async {
+    final auf = _antwortAuf;
+    setState(() => _antwortAuf = null);
+    final fehler = await senden(auf);
+    if (fehler == null) return true;
+    if (mounted) setState(() => _antwortAuf ??= auf);
     _meldung(fehler);
+    return false;
+  }
+
+  void _antworten(Nachricht n) {
+    setState(() {
+      _markiert.clear();
+      _antwortAuf = n.id;
+    });
+    _fokus.requestFocus();
   }
 
   void _meldung(String text) {
@@ -135,16 +160,83 @@ class _ChatSeiteState extends State<ChatSeite> {
         ),
       ),
     );
-    if (text == null) return;
-    final fehler =
-        await widget.verbindung.bildSenden(widget.partner, text, bild);
-    if (fehler != null) _meldung(fehler);
+    if (text == null || !mounted) return;
+    await _verschicken(
+      (auf) => widget.verbindung
+          .bildSenden(widget.partner, text, bild!, antwortAuf: auf),
+    );
+  }
+
+  Future<void> _dokumentSenden() async {
+    if (_waehlt) return;
+    setState(() => _waehlt = true);
+    SauberesDokument? dokument;
+    try {
+      final datei = await Dateiwahl.oeffnen(Dateisorte.dokument);
+      if (datei != null) {
+        dokument = await SauberesDokument.pruefen(datei.inhalt, datei.name);
+      }
+    } on DateiwahlFehler catch (fehler) {
+      _meldung(fehler.text);
+    } on DokumentFehler catch (fehler) {
+      _meldung(fehler.text);
+    } finally {
+      if (mounted) setState(() => _waehlt = false);
+    }
+    if (dokument == null || !mounted) return;
+    final ja = await nachfragen(
+      context,
+      'Dokument an $_name senden?',
+      '${dokument.name}\n${groesseText(dokument.bytes.length)}\n\n'
+          'Geprüft: Keine Skripte, Makros oder versteckten Dateien gefunden.\n\n'
+          'Angaben wie der Name des Autors bleiben im Dokument stehen.',
+      'Senden',
+    );
+    if (!ja || !mounted) return;
+    await _verschicken(
+      (auf) => widget.verbindung
+          .dokumentSenden(widget.partner, dokument!, antwortAuf: auf),
+    );
+  }
+
+  /// Erst nach dem Speichern gilt ein Dokument als gelesen.
+  Future<void> _dokumentSpeichern(Nachricht n, Dokument d) async {
+    final ja = await nachfragen(
+      context,
+      'Dokument speichern?',
+      '${d.name}\n\n'
+          'Die gespeicherte Datei löscht sich NICHT mehr von selbst, und andere '
+          'Programme können sie lesen.\n\n'
+          'Öffne nur Dokumente, die du erwartest. Die Prüfung findet Skripte '
+          'und Makros, aber sie ist kein Virenscanner.',
+      'Speichern',
+    );
+    if (!ja) return;
+    try {
+      final dokument = await widget.verbindung.dokumentLesen(widget.partner, n);
+      final da = await Dateiwahl.speichern(
+        dokument.name,
+        dokument.bytes,
+        fremd: !n.eigene,
+      );
+      if (!da) return;
+      if (!n.eigene) widget.verbindung.angezeigt(widget.partner, n.id);
+      _meldung('Gespeichert.');
+    } on DokumentFehler catch (fehler) {
+      _meldung(fehler.text);
+    } on DateiwahlFehler catch (fehler) {
+      _meldung(fehler.text);
+    } on DateiFehler {
+      _meldung('Das Dokument ist nicht mehr da.');
+    }
   }
 
   Future<void> _stickerSenden(String id) async {
     if (!_erlaubt) return;
-    final fehler = await widget.verbindung.stickerSenden(widget.partner, id);
-    if (fehler != null) _meldung(fehler);
+    await _verschicken(
+      (auf) => widget.verbindung
+          .stickerSenden(widget.partner, id, antwortAuf: auf),
+    );
   }
 
   /// Löscht sich eine Nachricht, während sie läuft, verstummt sie.
@@ -167,8 +259,10 @@ class _ChatSeiteState extends State<ChatSeite> {
 
   Future<void> _tonSenden(Uint8List ton) async {
     setState(() => _nimmtAuf = false);
-    final fehler = await widget.verbindung.tonSenden(widget.partner, ton);
-    if (fehler != null) _meldung(fehler);
+    await _verschicken(
+      (auf) =>
+          widget.verbindung.tonSenden(widget.partner, ton, antwortAuf: auf),
+    );
   }
 
   Future<Uint8List> _tonLaden(Nachricht n) async {
@@ -407,6 +501,7 @@ class _ChatSeiteState extends State<ChatSeite> {
                     child: _liste(nachrichten, obenauf, markiert.isNotEmpty),
                   ),
                   _fristWahl(),
+                  if (_antwortAuf case final id?) _antwortLeiste(id),
                   if (_nimmtAuf)
                     AufnahmeLeiste(
                       spieler: _spieler,
@@ -445,12 +540,21 @@ class _ChatSeiteState extends State<ChatSeite> {
         ),
         title: Text('${markiert.length} markiert'),
         actions: [
-          IconButton(
-            onPressed: () => _fristAendern(markiert),
-            icon: const Icon(Icons.timer_outlined),
-            color: Farben.fuchs,
-            tooltip: 'Löschfrist der markierten ändern',
-          ),
+          if (markiert.length == 1 && _erlaubt)
+            IconButton(
+              onPressed: () => _antworten(markiert.single),
+              icon: const Icon(Icons.reply),
+              color: Farben.fuchs,
+              tooltip: 'Antworten',
+            ),
+          // Die Frist bestimmt nur, wer sie geschrieben hat.
+          if (markiert.every((n) => n.eigene))
+            IconButton(
+              onPressed: () => _fristAendern(markiert),
+              icon: const Icon(Icons.timer_outlined),
+              color: Farben.fuchs,
+              tooltip: 'Löschfrist der markierten ändern',
+            ),
         ],
       );
 
@@ -508,27 +612,103 @@ class _ChatSeiteState extends State<ChatSeite> {
     );
   }
 
-  /// Lange drücken (oder Rechtsklick) markiert eine eigene Nachricht. Solange
-  /// etwas markiert ist, öffnet Antippen keine Bilder und Videos.
+  /// Lange drücken (oder Rechtsklick) markiert eine Nachricht, nach rechts
+  /// wischen antwortet darauf. Solange etwas markiert ist, öffnet Antippen
+  /// keine Bilder und Videos.
   Widget _markierbar(Nachricht n, bool markieren) {
     final blase = AbsorbPointer(absorbing: markieren, child: _blase(n));
-    if (!n.eigene) return blase;
     final markiert = _markiert.contains(n.id);
     return Semantics(
       selected: markiert,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: markieren ? () => _markieren(n) : null,
-        onLongPress: () => _markieren(n),
-        onSecondaryTap: () => _markieren(n),
-        child: DecoratedBox(
-          position: DecorationPosition.foreground,
-          decoration: BoxDecoration(color: markiert ? Colors.white24 : null),
-          child: blase,
+      child: Wischen(
+        nachRechts: _erlaubt && !markieren ? () => _antworten(n) : null,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: markieren ? () => _markieren(n) : null,
+          onLongPress: () => _markieren(n),
+          onSecondaryTap: () => _markieren(n),
+          child: DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: BoxDecoration(color: markiert ? Colors.white24 : null),
+            child: blase,
+          ),
         ),
       ),
     );
   }
+
+  /// Worauf sich eine Antwort bezieht. Löscht sich die Nachricht, ist sie auch
+  /// hier weg.
+  Widget _zitat(String id) {
+    final n = widget.verbindung.nachricht(widget.partner, id);
+    final wer = switch (n) {
+      null => null,
+      Nachricht(eigene: true) => 'Du',
+      Nachricht(:final von?) => widget.verbindung.nameIn(_gruppe, von),
+      _ => _name,
+    };
+    // Sonst könnte man hier etwas lesen, ohne dass es als gelesen gilt.
+    final geheim = n != null && !n.eigene && n.nachLesen && !n.gesehen;
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+      decoration: const BoxDecoration(
+        color: Colors.black26,
+        border: Border(left: BorderSide(color: Farben.fuchs, width: 3)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (wer != null)
+            Text(
+              wer,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: Farben.fuchs,
+              ),
+            ),
+          SmileyText(
+            klein: true,
+            n == null
+                ? 'Diese Nachricht hat sich schon gelöscht.'
+                : geheim
+                    ? 'Noch nicht gelesen'
+                    : n.text.isNotEmpty
+                        ? n.text
+                        : switch (n.anhang) {
+                            Bild() => 'Bild',
+                            Aufnahme() => 'Sprachnachricht',
+                            Sticker() => 'Sticker',
+                            Dokument(:final name) => name,
+                            null => '',
+                          },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _antwortLeiste(String id) => Container(
+        // Sonst hält Flutter sie für das Eingabefeld, und die Tastatur geht zu.
+        key: const ValueKey('antwort'),
+        color: Farben.leiste,
+        padding: const EdgeInsets.only(left: 12),
+        child: Row(
+          children: [
+            const Icon(Icons.reply, color: Farben.fuchs, semanticLabel: 'Antwort auf'),
+            const SizedBox(width: 8),
+            Expanded(child: _zitat(id)),
+            IconButton(
+              onPressed: () => setState(() => _antwortAuf = null),
+              icon: const Icon(Icons.close),
+              tooltip: 'Nicht antworten',
+            ),
+          ],
+        ),
+      );
 
   Widget _leer() {
     final wer = _gruppe == null ? 'ihr beide' : 'die Mitglieder';
@@ -598,6 +778,7 @@ class _ChatSeiteState extends State<ChatSeite> {
                   ),
                 ),
               ),
+            if (nachricht.antwortAuf case final id?) _zitat(id),
             ...switch (nachricht.anhang) {
               final Bild bild => [
                   nachricht.eigene
@@ -606,6 +787,7 @@ class _ChatSeiteState extends State<ChatSeite> {
                 ],
               final Aufnahme ton => [_ton(nachricht, ton)],
               final Sticker sticker => [_sticker(nachricht, sticker)],
+              final Dokument dokument => [_dokument(nachricht, dokument)],
               null => const [],
             },
             if (nachricht.text.isNotEmpty)
@@ -680,6 +862,50 @@ class _ChatSeiteState extends State<ChatSeite> {
             ),
           ),
       ],
+    );
+  }
+
+  Widget _dokument(Nachricht nachricht, Dokument dokument) {
+    final fortschritt = widget.verbindung.fortschritt(nachricht.id);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Material(
+        color: Colors.black26,
+        borderRadius: BorderRadius.circular(10),
+        clipBehavior: Clip.antiAlias,
+        child: ListTile(
+          onTap: dokument.da
+              ? () => _dokumentSpeichern(nachricht, dokument)
+              : null,
+          leading: fortschritt == null && dokument.da
+              ? Icon(
+                  switch (dokument.format) {
+                    Dokumentart.pdf => Icons.picture_as_pdf,
+                    Dokumentart.docx => Icons.description,
+                  },
+                  size: 36,
+                  color: Colors.white,
+                )
+              : SizedBox.square(
+                  dimension: 36,
+                  child: CircularProgressIndicator(
+                    value: fortschritt == 0 ? null : fortschritt,
+                    color: Colors.white,
+                    semanticsLabel: 'Dokument wird übertragen',
+                  ),
+                ),
+          title: Text(
+            dokument.name,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+          ),
+          subtitle: Text(
+            '${dokument.format.text}, ${groesseText(dokument.groesse)}. '
+            '${dokument.da ? 'Antippen zum Speichern.' : 'Wird geladen.'}',
+            style: const TextStyle(color: Colors.white70),
+          ),
+        ),
+      ),
     );
   }
 
@@ -770,6 +996,7 @@ class _ChatSeiteState extends State<ChatSeite> {
             null || Sticker() => 'bis zum Lesen',
             Bild() => 'bis zum Ansehen',
             Aufnahme() => 'bis zum Anhören',
+            Dokument() => 'bis zum Speichern',
           }
         : restText(widget.verbindung.rest(nachricht));
     return Row(
@@ -835,8 +1062,6 @@ class _ChatSeiteState extends State<ChatSeite> {
   }
 
   Widget _eingabe(bool erlaubt) {
-    VoidCallback? bild(Future<SauberesBild?> Function() quelle) =>
-        erlaubt && !_waehlt ? () => _bildSenden(quelle) : null;
     return Container(
       color: Farben.leiste,
       padding: const EdgeInsets.all(8),
@@ -848,15 +1073,28 @@ class _ChatSeiteState extends State<ChatSeite> {
             builder: (_, feld, _) => Row(
               children: [
                 if (feld.text.isEmpty) ...[
-                  IconButton(
-                    onPressed: bild(Bildwahl.waehlen),
-                    icon: const Icon(Icons.image_outlined),
-                    color: Farben.fuchs,
-                    tooltip: 'Bild senden',
+                  PopupMenuButton<VoidCallback>(
+                    enabled: erlaubt && !_waehlt,
+                    icon: const Icon(Icons.attach_file),
+                    iconColor: Farben.fuchs,
+                    tooltip: 'Bild oder Dokument senden',
+                    onSelected: (tun) => tun(),
+                    itemBuilder: (_) => [
+                      PopupMenuItem(
+                        value: () => _bildSenden(Bildwahl.waehlen),
+                        child: const Text('Bild'),
+                      ),
+                      PopupMenuItem(
+                        value: _dokumentSenden,
+                        child: const Text('Dokument (PDF oder Word)'),
+                      ),
+                    ],
                   ),
                   if (Bildwahl.kamera)
                     IconButton(
-                      onPressed: bild(Bildwahl.aufnehmen),
+                      onPressed: erlaubt && !_waehlt
+                          ? () => _bildSenden(Bildwahl.aufnehmen)
+                          : null,
                       icon: const Icon(Icons.photo_camera_outlined),
                       color: Farben.fuchs,
                       tooltip: 'Foto aufnehmen',

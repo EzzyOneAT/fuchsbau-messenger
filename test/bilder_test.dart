@@ -13,6 +13,7 @@ import 'package:fuchsbau_messenger/bild_seite.dart';
 import 'package:fuchsbau_messenger/blockierte_seite.dart';
 import 'package:fuchsbau_messenger/chat_seite.dart';
 import 'package:fuchsbau_messenger/dateien.dart';
+import 'package:fuchsbau_messenger/dokument.dart';
 import 'package:fuchsbau_messenger/einladen_seite.dart';
 import 'package:fuchsbau_messenger/einstellungen_seite.dart';
 import 'package:fuchsbau_messenger/farben.dart';
@@ -104,11 +105,15 @@ void _tests() {
     bool neues = false,
     bool blockiert = false,
     bool smileys = false,
+    bool dokumente = false,
   }) async {
     final krypto = (await tester.runAsync(() {
       final jetzt = DateTime.now().toUtc();
       Nachricht n(int nr, bool eigene, String text, int minuten,
-              {Stand stand = Stand.zugestellt, bool nachLesen = false}) =>
+              {Stand stand = Stand.zugestellt,
+              bool nachLesen = false,
+              String? antwortAuf,
+              Anhang? anhang}) =>
           Nachricht(
             id: 'nachricht-$nr',
             nr: nr,
@@ -118,6 +123,17 @@ void _tests() {
             ablauf: jetzt.add(Duration(hours: 24, minutes: -minuten)),
             stand: stand,
             nachLesen: nachLesen,
+            antwortAuf: antwortAuf,
+            anhang: anhang,
+          );
+      Dokument dokument(String name, Dokumentart format, {bool da = true}) =>
+          Dokument(
+            schluessel: Uint8List(32),
+            stuecke: 1,
+            groesse: 1234567,
+            da: da,
+            name: name,
+            format: format,
           );
       Nachricht ton(int nr, bool eigene, {required bool da}) => Nachricht(
             id: 'nachricht-$nr',
@@ -209,6 +225,16 @@ void _tests() {
               ton(7, false, da: true),
               ton(8, true, da: true),
               ton(9, false, da: false),
+            ],
+            if (dokumente) ...[
+              n(7, false, '', 3,
+                  anhang: dokument('Einladung zum Fuchsbau.pdf', Dokumentart.pdf)),
+              n(8, true, 'Danke, das drucke ich gleich aus!', 2,
+                  antwortAuf: 'nachricht-7'),
+              n(9, false, 'Ja, der Plan steht :fuchs_cool:', 2,
+                  antwortAuf: 'nachricht-4'),
+              n(10, false, '', 1,
+                  anhang: dokument('Noch unterwegs.docx', Dokumentart.docx, da: false)),
             ],
           ])
             'chat/$anna/${m.id}':
@@ -379,6 +405,8 @@ void _tests() {
     'sticker': (v) => ChatSeite(verbindung: v, partner: anna),
     'markiert': (v) => ChatSeite(verbindung: v, partner: anna),
     'frist': (v) => ChatSeite(verbindung: v, partner: anna),
+    'dokumente': (v) => ChatSeite(verbindung: v, partner: anna),
+    'antworten': (v) => ChatSeite(verbindung: v, partner: anna),
     'gruppe': (v) => GruppeSeite(verbindung: v, id: bau),
     'gruppe_neu': (v) => GruppeBearbeitenSeite(verbindung: v),
     'chat_ton': (v) => ChatSeite(verbindung: v, partner: anna),
@@ -448,6 +476,7 @@ void _tests() {
                 neues: name == 'neues',
                 blockiert: name == 'blockiert',
                 smileys: name == 'smileys',
+                dokumente: name == 'dokumente',
               );
         if (name.contains('update')) {
           v.updater.neu = const UpdateAngaben(12, '0.10.2', 'Schönere Farben', {});
@@ -503,6 +532,15 @@ void _tests() {
           await tester.pump();
           await tester.longPress(find.textContaining('verschwindet nach dem',
               findRichText: true));
+          await tester.pump();
+        }
+        if (name == 'antworten') {
+          await tester.pump();
+          await tester.fling(
+            find.textContaining('verschwindet nach dem', findRichText: true),
+            const Offset(150, 0),
+            1000,
+          );
           await tester.pump();
         }
         if (name == 'frist') {

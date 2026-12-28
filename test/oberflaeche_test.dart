@@ -13,6 +13,7 @@ import 'package:fuchsbau_messenger/blockierte_seite.dart';
 import 'package:fuchsbau_messenger/chat_seite.dart';
 import 'package:fuchsbau_messenger/code.dart';
 import 'package:fuchsbau_messenger/dateien.dart';
+import 'package:fuchsbau_messenger/dokument.dart';
 import 'package:fuchsbau_messenger/einstellungen_seite.dart';
 import 'package:fuchsbau_messenger/frist.dart';
 import 'package:fuchsbau_messenger/gruppe.dart';
@@ -58,17 +59,40 @@ class _MitKontakt extends Verbindung {
   final gesendetes = <String>[];
   String? fehler;
   @override
-  Future<String?> nachrichtSenden(String chat, String text) async {
-    gesendetes.add(text);
+  Future<String?> nachrichtSenden(
+    String chat,
+    String text, {
+    String? antwortAuf,
+  }) async {
+    gesendetes.add(antwortAuf == null ? text : '$text -> $antwortAuf');
     return fehler;
   }
 
   final stickerNummern = <String>[];
   @override
-  Future<String?> stickerSenden(String chat, String id) async {
+  Future<String?> stickerSenden(
+    String chat,
+    String id, {
+    String? antwortAuf,
+  }) async {
     stickerNummern.add(id);
     return null;
   }
+
+  final dokumente = <SauberesDokument>[];
+  @override
+  Future<String?> dokumentSenden(
+    String chat,
+    SauberesDokument dokument, {
+    String? antwortAuf,
+  }) async {
+    dokumente.add(dokument);
+    return null;
+  }
+
+  final gesehen = <String>[];
+  @override
+  void angezeigt(String code, String id) => gesehen.add(id);
 
   final geaendert = <String>[];
   @override
@@ -398,7 +422,7 @@ void _tests() {
     );
     await tester.enterText(find.byType(TextField), 'Hallo ');
     await tester.pump();
-    expect(find.byTooltip('Bild senden'), findsNothing); // macht Platz
+    expect(find.byTooltip('Bild oder Dokument senden'), findsNothing); // macht Platz
     await tester.tap(find.byTooltip('Smileys'));
     await tester.pumpAndSettle();
     Finder smiley(String name) => find.descendant(
@@ -472,8 +496,12 @@ void _tests() {
       MaterialApp(home: ChatSeite(verbindung: v, partner: partner)),
     );
     await warten(tester);
-    // Fremde lassen sich nicht markieren.
+    // Bei einer fremden kann man nur antworten, nicht die Frist ändern.
     await tester.longPress(find.text('Text 2', findRichText: true));
+    await tester.pump();
+    expect(find.byTooltip('Antworten'), findsOneWidget);
+    expect(find.byTooltip('Löschfrist der markierten ändern'), findsNothing);
+    await tester.tap(find.byTooltip('Nichts markieren'));
     await tester.pump();
     expect(find.textContaining('markiert'), findsNothing);
     await tester.showKeyboard(find.byType(TextField));
@@ -485,6 +513,7 @@ void _tests() {
     await tester.tap(find.text('Text 1', findRichText: true), warnIfMissed: false);
     await tester.pump();
     expect(find.text('2 markiert'), findsOneWidget);
+    expect(find.byTooltip('Antworten'), findsNothing); // geht nur auf eine
     await tester.tap(find.text('Text 0', findRichText: true), warnIfMissed: false);
     await tester.pump();
     expect(find.text('1 markiert'), findsOneWidget);
@@ -507,6 +536,226 @@ void _tests() {
     await warten(tester);
     expect(v.geaendert, ['nachricht-1 stunde1']);
     expect(find.text('Löschfrist geändert.'), findsOneWidget);
+    await aufhoeren(tester, v);
+  });
+
+  /// Räumt die Meldung unten weg. Sie liegt über dem Eingabefeld.
+  Future<void> meldungWeg(WidgetTester tester) async {
+    ScaffoldMessenger.of(tester.element(find.byType(ChatSeite)))
+        .clearSnackBars();
+    await tester.pumpAndSettle();
+  }
+
+  Uint8List eintrag(Nachricht n) => utf8.encode(jsonEncode(n.zuJson()));
+  Nachricht nachricht(
+    int nr, {
+    bool eigene = false,
+    bool nachLesen = false,
+    Anhang? anhang,
+    String? antwortAuf,
+  }) =>
+      Nachricht(
+        id: 'nachricht-$nr',
+        nr: nr,
+        eigene: eigene,
+        text: anhang == null ? 'Text $nr' : '',
+        zeit: DateTime.now().toUtc(),
+        ablauf: DateTime.now().toUtc().add(Frist.laengste),
+        stand: Stand.zugestellt,
+        nachLesen: nachLesen,
+        anhang: anhang,
+        antwortAuf: antwortAuf,
+      );
+
+  testWidgets('Antworten: wischen, senden, abbrechen, Fehler', (tester) async {
+    tester.view.physicalSize = const Size(2400, 4800); // Platz für alle
+    addTearDown(tester.view.reset);
+    final krypto = (await tester.runAsync(() => Krypto.neu(Tresor.imSpeicher({
+          for (final n in [
+            nachricht(0),
+            nachricht(1, eigene: true),
+            nachricht(2, antwortAuf: 'nachricht-1'),
+            nachricht(3, antwortAuf: 'gibt-es-nicht-mehr'),
+            nachricht(4, nachLesen: true),
+            nachricht(5, eigene: true, antwortAuf: 'nachricht-4'),
+          ])
+            'chat/$partner/${n.id}': eintrag(n),
+        }))))!;
+    final v = _MitKontakt()..starten(testKonto(krypto), krypto);
+    await tester.pumpWidget(
+      MaterialApp(home: ChatSeite(verbindung: v, partner: partner)),
+    );
+    await warten(tester);
+    Finder text(String t) => find.text(t, findRichText: true);
+    // Das Zitat in Nachricht 2 zeigt, wer was geschrieben hat.
+    expect(find.text('Du'), findsOneWidget);
+    expect(text('Text 1'), findsNWidgets(2));
+    expect(text('Diese Nachricht hat sich schon gelöscht.'), findsOneWidget);
+    // Was noch nicht als gelesen gilt, verrät auch das Zitat nicht.
+    expect(text('Noch nicht gelesen'), findsOneWidget);
+    expect(text('Text 4'), findsOneWidget);
+
+    // Nach links wischen macht nichts, nach rechts antwortet.
+    await tester.fling(text('Text 0'), const Offset(-200, 0), 1000);
+    await tester.pump();
+    expect(find.byTooltip('Nicht antworten'), findsNothing);
+    await tester.fling(text('Text 0'), const Offset(200, 0), 1000);
+    await tester.pump();
+    expect(find.byTooltip('Nicht antworten'), findsOneWidget);
+    expect(text('Text 0'), findsNWidgets(2));
+    await tester.tap(find.byTooltip('Nicht antworten'));
+    await tester.pump();
+    expect(text('Text 0'), findsOneWidget);
+
+    // Über das Markieren geht es auch. Klappt das Senden nicht, bleibt alles.
+    await tester.longPress(text('Text 0'));
+    await tester.pump();
+    await tester.tap(find.byTooltip('Antworten'));
+    await tester.pumpAndSettle();
+    expect(find.text('Anna'), findsWidgets); // nichts mehr markiert
+    expect(tester.testTextInput.isVisible, isTrue);
+    v.fehler = 'Kein Netz.';
+    await tester.enterText(find.byType(TextField), 'Ja');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Senden'));
+    await tester.pump();
+    expect(find.text('Kein Netz.'), findsOneWidget);
+    expect(find.byTooltip('Nicht antworten'), findsOneWidget);
+    v.fehler = null;
+    await meldungWeg(tester);
+    await tester.tap(find.byTooltip('Senden'));
+    await tester.pump();
+    expect(find.byTooltip('Nicht antworten'), findsNothing);
+    await tester.enterText(find.byType(TextField), 'Und noch was');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Senden'));
+    await tester.pump();
+    expect(v.gesendetes, [
+      'Ja -> nachricht-0',
+      'Ja -> nachricht-0',
+      'Und noch was',
+    ]);
+    await aufhoeren(tester, v);
+  });
+
+  testWidgets('Dokument: auswählen, prüfen, senden, speichern', (tester) async {
+    final bote = tester.binding.defaultBinaryMessenger;
+    const kanal = MethodChannel('fuchsbau/datei');
+    final pdf = File('test/daten/latex.pdf').readAsBytesSync();
+    final antworten = <Object?>[
+      null, // nichts ausgesucht
+      PlatformException(code: 'datei'),
+      {'name': 'spiel.exe', 'inhalt': utf8.encode('MZ Programm')},
+      {
+        'name': 'x.pdf',
+        'inhalt': latin1.encode('%PDF-1.7 1 0 obj << /S /JavaScript >> endobj'),
+      },
+      {'name': 'Mein Plan.PDF', 'inhalt': pdf},
+      {'name': 'Mein Plan.PDF', 'inhalt': pdf},
+    ];
+    final gespeichert = <Map<Object?, Object?>>[];
+    var speichern = false;
+    bote.setMockMethodCallHandler(kanal, (ruf) async {
+      final was = ruf.arguments as Map<Object?, Object?>;
+      if (ruf.method == 'speichern') {
+        if (speichern) gespeichert.add(was);
+        return speichern;
+      }
+      expect(was['sorte'], ['PDF oder Word', '*.pdf;*.docx']);
+      final a = antworten.removeAt(0);
+      if (a is PlatformException) throw a;
+      return a;
+    });
+    addTearDown(() => bote.setMockMethodCallHandler(kanal, null));
+
+    final krypto = (await tester.runAsync(() async {
+      final tresor = Tresor.imSpeicher();
+      final krypto = await Krypto.neu(tresor);
+      for (final (nr, inhalt) in [
+        (0, pdf),
+        (1, latin1.encode('%PDF-1.7 1 0 obj << /S /Launch >> endobj')),
+      ]) {
+        final d = await Dateien(tresor.dateiOrdner)
+            .ablegen(partner, 'nachricht-$nr', inhalt);
+        final n = nachricht(
+          nr,
+          nachLesen: true,
+          anhang: Dokument(
+            schluessel: d.schluessel,
+            stuecke: d.stuecke,
+            groesse: inhalt.length,
+            da: true,
+            name: 'Datei $nr.pdf',
+            format: Dokumentart.pdf,
+          ),
+        );
+        await tresor.transaktion(
+          () async => tresor.schreiben('chat/$partner/${n.id}', eintrag(n)),
+        );
+      }
+      return krypto;
+    }))!;
+    addTearDown(() => krypto.tresor.dateiOrdner.deleteSync(recursive: true));
+    final v = _MitKontakt()..starten(testKonto(krypto), krypto);
+    await tester.pumpWidget(
+      MaterialApp(home: ChatSeite(verbindung: v, partner: partner)),
+    );
+    await warten(tester);
+    expect(v.gesehen, isEmpty); // erst nach dem Speichern
+
+    for (final (meldung, knopf) in [
+      (null, null),
+      ('konnte nicht geöffnet werden', null),
+      ('Erlaubt sind PDF', null),
+      ('JavaScript', null),
+      (null, 'Abbrechen'),
+      (null, 'Senden'),
+    ]) {
+      await meldungWeg(tester);
+      await tester.tap(find.byTooltip('Bild oder Dokument senden'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Dokument (PDF oder Word)'));
+      await tester.pump(const Duration(seconds: 1));
+      await warten(tester);
+      if (meldung != null) expect(find.textContaining(meldung), findsOneWidget);
+      if (knopf == null) {
+        expect(find.byType(AlertDialog), findsNothing);
+      } else {
+        for (var i = 0; i < 20 && find.text(knopf).evaluate().isEmpty; i++) {
+          await warten(tester);
+        }
+        expect(find.textContaining('Mein Plan.pdf'), findsOneWidget);
+        expect(v.dokumente, isEmpty);
+        await tester.tap(find.text(knopf));
+        await tester.pumpAndSettle();
+      }
+    }
+    expect(v.dokumente.single.name, 'Mein Plan.pdf');
+    expect(v.dokumente.single.bytes, pdf);
+
+    Future<void> sichern(String name) async {
+      await meldungWeg(tester);
+      await tester.ensureVisible(find.text(name));
+      await tester.tap(find.text(name));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('NICHT mehr von selbst'), findsOneWidget);
+      await tester.tap(find.text('Speichern'));
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 5; i++) {
+        await warten(tester);
+      }
+    }
+
+    await sichern('Datei 1.pdf');
+    expect(find.textContaining('gesperrt'), findsOneWidget);
+    await sichern('Datei 0.pdf'); // im Fenster dann doch abgebrochen
+    expect((gespeichert, v.gesehen).toString(), '([], [])');
+    speichern = true;
+    await sichern('Datei 0.pdf');
+    expect(find.text('Gespeichert.'), findsOneWidget);
+    expect(gespeichert.single['name'], 'Datei 0.pdf');
+    expect(gespeichert.single['inhalt'], pdf);
+    expect(v.gesehen, ['nachricht-0']);
     await aufhoeren(tester, v);
   });
 
@@ -705,7 +954,7 @@ void _tests() {
     await tester.pumpWidget(
       MaterialApp(home: ChatSeite(verbindung: v, partner: partner)),
     );
-    expect(find.byTooltip('Bild senden'), findsOneWidget);
+    expect(find.byTooltip('Bild oder Dokument senden'), findsOneWidget);
     expect(find.byTooltip('Foto aufnehmen'), findsNothing);
     await aufhoeren(tester, v);
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
@@ -755,8 +1004,11 @@ void _tests() {
     kanal('fuchsbau/sperre', (_) async => entsperrt);
     Uint8List? gespeichert;
     kanal('fuchsbau/datei', (ruf) async {
-      if (ruf.method == 'oeffnen') return gespeichert;
       final was = ruf.arguments as Map;
+      if (ruf.method == 'oeffnen') {
+        expect(was['sorte'], ['Fuchsbau-Sicherung', '*.fuchsbau']);
+        return {'name': 'a.fuchsbau', 'inhalt': gespeichert};
+      }
       expect(was['name'], matches(r'^Fuchsbau-Sicherung-\d{4}-\d\d-\d\d\.fuchsbau$'));
       gespeichert = was['inhalt'] as Uint8List;
       return true;

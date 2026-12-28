@@ -68,8 +68,7 @@ bool FlutterWindow::OnCreate() {
       return;
     }
     const std::string pfad =
-        DateiWaehlen(L"Bild ausw\u00e4hlen",
-                     {L"Bilder (JPG, PNG, WebP)", L"*.jpg;*.jpeg;*.png;*.webp"});
+        DateiWaehlen({L"Bilder (JPG, PNG, WebP)", L"*.jpg;*.jpeg;*.png;*.webp"});
     antwort->Success(pfad.empty() ? flutter::EncodableValue()
                                   : flutter::EncodableValue(pfad));
   });
@@ -79,20 +78,25 @@ bool FlutterWindow::OnCreate() {
       &flutter::StandardMethodCodec::GetInstance());
   datei_->SetMethodCallHandler([this](const auto& aufruf, auto antwort) {
     // Lesen und Schreiben erledigt der Dart-Teil.
-    const COMDLG_FILTERSPEC art = {L"Fuchsbau-Sicherung", L"*.fuchsbau"};
-    std::string pfad;
-    if (aufruf.method_name() == "oeffnen") {
-      pfad = DateiWaehlen(L"Sicherung ausw\u00e4hlen", art);
-    } else if (const auto* was =
-                   std::get_if<flutter::EncodableMap>(aufruf.arguments());
-               was && aufruf.method_name() == "speichern") {
-      const auto& name = was->at(flutter::EncodableValue("name"));
-      pfad = DateiWaehlen(L"Sicherung speichern", art,
-                          &std::get<std::string>(name));
-    } else {
+    const auto* was = std::get_if<flutter::EncodableMap>(aufruf.arguments());
+    const bool speichern = aufruf.method_name() == "speichern";
+    if (!was || (!speichern && aufruf.method_name() != "oeffnen")) {
       antwort->NotImplemented();
       return;
     }
+    const auto text = [](const flutter::EncodableValue& wert) {
+      return Utf16FromUtf8(std::get<std::string>(wert));
+    };
+    const auto& sorte = std::get<flutter::EncodableList>(
+        was->at(flutter::EncodableValue("sorte")));
+    const std::wstring beschreibung = text(sorte[0]);
+    const std::wstring muster = text(sorte[1]);
+    const COMDLG_FILTERSPEC art = {beschreibung.c_str(), muster.c_str()};
+    const std::string pfad =
+        speichern
+            ? DateiWaehlen(art, text(was->at(flutter::EncodableValue("name"))),
+                           text(was->at(flutter::EncodableValue("endung"))))
+            : DateiWaehlen(art);
     antwort->Success(pfad.empty() ? flutter::EncodableValue()
                                   : flutter::EncodableValue(pfad));
   });
@@ -117,22 +121,20 @@ bool FlutterWindow::OnCreate() {
   return true;
 }
 
-std::string FlutterWindow::DateiWaehlen(const wchar_t* titel,
-                                        const COMDLG_FILTERSPEC& art,
-                                        const std::string* name) {
+std::string FlutterWindow::DateiWaehlen(const COMDLG_FILTERSPEC& art,
+                                        const std::wstring& name,
+                                        const std::wstring& endung) {
   IFileDialog* dialog = nullptr;
-  if (FAILED(::CoCreateInstance(name ? CLSID_FileSaveDialog
-                                     : CLSID_FileOpenDialog,
+  if (FAILED(::CoCreateInstance(name.empty() ? CLSID_FileOpenDialog
+                                             : CLSID_FileSaveDialog,
                                 nullptr, CLSCTX_INPROC_SERVER,
                                 IID_PPV_ARGS(&dialog)))) {
     return "";
   }
   dialog->SetFileTypes(1, &art);
-  dialog->SetTitle(titel);
-  if (name) {
-    // Der Name kommt aus der App und besteht nur aus einfachen Zeichen.
-    dialog->SetFileName(std::wstring(name->begin(), name->end()).c_str());
-    dialog->SetDefaultExtension(L"fuchsbau");
+  if (!name.empty()) {
+    dialog->SetFileName(name.c_str());
+    dialog->SetDefaultExtension(endung.c_str());
   }
 
   std::string pfad;

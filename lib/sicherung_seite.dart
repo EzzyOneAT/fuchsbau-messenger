@@ -53,7 +53,7 @@ class _SicherungSeiteState extends State<SicherungSeite> {
       } else {
         _meldung('Diese Datei gilt noch nicht. Speichere sie bitte noch einmal.');
       }
-    } on SicherungsFehler catch (fehler) {
+    } on DateiwahlFehler catch (fehler) {
       _meldung(fehler.text);
     } finally {
       if (mounted) setState(() => _laeuft = false);
@@ -193,6 +193,8 @@ class _WiederherstellenSeiteState extends State<WiederherstellenSeite> {
       await aufgabe();
     } on SicherungsFehler catch (fehler) {
       _fehler = fehler.text;
+    } on DateiwahlFehler catch (fehler) {
+      _fehler = fehler.text;
     } on VerbindungsFehler catch (fehler) {
       _fehler = fehler.text;
     } catch (fehler) {
@@ -202,7 +204,8 @@ class _WiederherstellenSeiteState extends State<WiederherstellenSeite> {
     if (mounted) setState(() => _laeuft = false);
   }
 
-  Future<void> _waehlen() async => _datei = await Dateiwahl.oeffnen() ?? _datei;
+  Future<void> _waehlen() async => _datei =
+      (await Dateiwahl.oeffnen(Dateisorte.sicherung))?.inhalt ?? _datei;
 
   Future<void> _holen() async {
     await widget.onHolen(_datei!, _feld.text);

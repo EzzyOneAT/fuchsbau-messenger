@@ -1,3 +1,3 @@
 // Schreibt neue_version.bat. Bitte nicht von Hand ändern.
-const versionsNummer = 24;
-const versionsName = '0.11.3';
+const versionsNummer = 25;
+const versionsName = '0.11.4';

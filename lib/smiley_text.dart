@@ -42,10 +42,11 @@ List<InlineSpan> _spannen(
 }
 
 /// Der Text einer Nachricht. Steht darin nur ein Smiley (oder zwei oder drei),
-/// ist er groß.
+/// ist er groß. [klein] ist er als Zitat: höchstens zwei Zeilen.
 class SmileyText extends StatelessWidget {
   final String text;
-  const SmileyText(this.text, {super.key});
+  final bool klein;
+  const SmileyText(this.text, {super.key, this.klein = false});
 
   static const _gross = 3;
   static final _emoji = RegExp(
@@ -63,13 +64,18 @@ class SmileyText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final gross = istGross(text);
+    final (schrift, smiley) = klein
+        ? (13.0, 18.0)
+        : istGross(text)
+            ? (44.0, 68.0)
+            : (16.0, 24.0);
     return Text.rich(
       TextSpan(
-        style: TextStyle(fontSize: gross ? 44 : 16, color: Colors.white),
-        children:
-            _spannen(text, Smileys.muster, (m) => m[1]!, gross ? 68 : 24),
+        style: TextStyle(fontSize: schrift, color: Colors.white),
+        children: _spannen(text, Smileys.muster, (m) => m[1]!, smiley),
       ),
+      maxLines: klein ? 2 : null,
+      overflow: klein ? TextOverflow.ellipsis : null,
     );
   }
 }

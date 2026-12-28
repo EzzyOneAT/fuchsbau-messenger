@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'dokument.dart';
+
 /// Wie weit eine eigene Nachricht gekommen ist.
 enum Stand {
   wartet, // noch nicht beim Server
@@ -9,8 +11,8 @@ enum Stand {
   abgelehnt,
 }
 
-/// Etwas, das mit einer Nachricht mitkommt: Bild, Aufnahme oder Sticker. Der
-/// Inhalt liegt verschlüsselt in einer eigenen Datei (siehe dateien.dart).
+/// Etwas, das mit einer Nachricht mitkommt: Bild, Aufnahme, Sticker oder
+/// Dokument. Der Inhalt liegt verschlüsselt in einer eigenen Datei (siehe dateien.dart).
 sealed class Anhang {
   final Uint8List schluessel;
   final int stuecke; // so viele Stücke hat die verschlüsselte Datei
@@ -29,8 +31,11 @@ sealed class Anhang {
   /// So heißt er in einer Nachricht.
   String get art;
 
-  /// Bild und Aufnahme gelten erst als gelesen, wenn man sie öffnet.
+  /// Gilt erst als gelesen, wenn man es öffnet.
   bool get verdeckt => true;
+
+  /// Das sehen nur Versionen, die diese Art noch nicht kennen.
+  String? get ersatz => null;
 
   Map<String, dynamic> zuJson() => {
         'schluessel': base64Encode(schluessel),
@@ -43,6 +48,7 @@ sealed class Anhang {
         {'bild': final Map<String, dynamic> bild} => Bild.ausJson(bild),
         {'ton': final Map<String, dynamic> ton} => Aufnahme.ausJson(ton),
         {'sticker': final Map<String, dynamic> s} => Sticker.ausJson(s),
+        {'dokument': final Map<String, dynamic> dok} => Dokument.ausJson(dok),
         _ => null,
       };
 
@@ -152,6 +158,9 @@ class Sticker extends Anhang {
   bool get verdeckt => false;
 
   @override
+  String get ersatz => '[Sticker: Dafür brauchst du die neueste Version]';
+
+  @override
   Sticker alsDa() => Sticker(
         schluessel: schluessel,
         stuecke: stuecke,
@@ -175,6 +184,50 @@ class Sticker extends Anhang {
       );
 }
 
+/// Ein PDF oder eine Word-Datei, geprüft mit [SauberesDokument].
+class Dokument extends Anhang {
+  final String name;
+  final Dokumentart format;
+
+  const Dokument({
+    required super.schluessel,
+    required super.stuecke,
+    required super.groesse,
+    required super.da,
+    required this.name,
+    required this.format,
+  });
+
+  @override
+  String get art => 'dokument';
+
+  @override
+  String get ersatz => '[Dokument: Dafür brauchst du die neueste Version]';
+
+  @override
+  Dokument alsDa() => Dokument(
+        schluessel: schluessel,
+        stuecke: stuecke,
+        groesse: groesse,
+        da: true,
+        name: name,
+        format: format,
+      );
+
+  @override
+  Map<String, dynamic> zuJson() =>
+      {...super.zuJson(), 'name': name, 'format': format.name};
+
+  static Dokument ausJson(Map<String, dynamic> d) => Dokument(
+        schluessel: base64Decode(d['schluessel'] as String),
+        stuecke: d['stuecke'] as int,
+        groesse: d['groesse'] as int,
+        da: d['da'] == true,
+        name: d['name'] as String,
+        format: Dokumentart.values.byName(d['format'] as String),
+      );
+}
+
 /// Eine Zeile im Chat: entweder eine Nachricht oder ein Hinweis
 /// wie „Eine Nachricht war ungültig“.
 class Nachricht {
@@ -190,6 +243,10 @@ class Nachricht {
   final Stand stand; // nur bei eigenen Nachrichten wichtig
   final bool istHinweis;
   final Anhang? anhang;
+
+  /// Die Nummer der Nachricht, auf die sie antwortet. Deren Text schicken wir
+  /// nicht noch einmal mit, sonst würde er hier seine Löschfrist überleben.
+  final String? antwortAuf;
 
   // Nur in Gruppen:
   final String? von; // Code dessen, der sie geschrieben hat
@@ -209,6 +266,7 @@ class Nachricht {
     this.stand = Stand.wartet,
     this.istHinweis = false,
     this.anhang,
+    this.antwortAuf,
     this.von,
     this.empfaenger,
   }) : nachLesen = nachLesen || anhang is Bild;
@@ -233,6 +291,7 @@ class Nachricht {
         stand: stand ?? this.stand,
         istHinweis: istHinweis,
         anhang: anhang ?? this.anhang,
+        antwortAuf: antwortAuf,
         von: von,
         empfaenger: empfaenger ?? this.empfaenger,
       );
@@ -272,6 +331,7 @@ class Nachricht {
         'stand': stand.name,
         if (istHinweis) 'hinweis': true,
         ...?anhang?.inNachricht(),
+        'antwort': ?antwortAuf,
         'von': ?von,
         'empfaenger': ?empfaenger?.map((code, s) => MapEntry(code, s.name)),
       };
@@ -288,6 +348,7 @@ class Nachricht {
         stand: Stand.values.byName(d['stand'] as String),
         istHinweis: d['hinweis'] == true,
         anhang: Anhang.ausNachricht(d),
+        antwortAuf: d['antwort'] as String?,
         von: d['von'] as String?,
         empfaenger: (d['empfaenger'] as Map<String, dynamic>?)?.map(
           (code, s) => MapEntry(code, Stand.values.byName(s as String)),

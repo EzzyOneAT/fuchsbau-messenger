@@ -258,6 +258,37 @@ Der Server sieht ungefähr, wie lang eine Sprachnachricht ist.
 
 Der Server sieht: dass etwas in der Größe eines kleinen Bildes kommt.
 
+## Dokumente
+
+- PDF und Word (.docx) bis 20 MB. Sie gehen denselben Weg wie ein Bild, der
+  Dateiname steht nur in der verschlüsselten Nachricht.
+- `lib/dokument.dart` prüft vor dem Senden und beim Empfänger noch einmal vor dem
+  Speichern, denn der Absender könnte eine veränderte App haben.
+- PDF (`lib/pdf_pruefen.dart`): keine Skripte, keine Programmstarts, keine
+  versteckten Dateien, Medien oder Verweise auf andere Dateien. Auch nicht in
+  gepackten Objektströmen oder in Schreibweisen wie `/J#61vaScript`.
+- Word (`lib/docx_pruefen.dart`): keine Makros, ActiveX, eingebetteten Dateien,
+  fremden Vorlagen, Bilder aus dem Internet und keine Feldbefehle wie DDE. Das
+  ZIP muss lückenlos sein, das XML gewöhnlich.
+- Links dürfen nur ins Internet, zu Mail-Adressen und Telefonnummern führen.
+- Was sich nicht prüfen lässt (Passwort, unbekannter Aufbau), wird abgelehnt.
+- Gespeicherte Dateien löschen sich nicht mehr von selbst. Unter Windows bekommen
+  fremde die Markierung „aus dem Internet“: Word öffnet sie geschützt.
+- Versionen vor 0.11.4 zeigen stattdessen einen kurzen Text.
+
+Grenzen: Das ist kein Virenscanner. Gegen einen Fehler im PDF-Programm oder in
+Word selbst (zum Beispiel beim Zeichnen eines kaputten Bildes) hilft die Prüfung
+nicht. Autor und Bearbeitungszeit bleiben im Dokument. Ein harmlos aussehender
+Link kann immer noch auf eine Betrugsseite führen.
+
+Der Server sieht: dass etwas kommt und ungefähr, wie groß es ist.
+
+## Antworten
+
+In der Nachricht steht nur die Nummer der anderen, nicht noch einmal ihr Text.
+Sonst würde er im Zitat seine Löschfrist überleben. Hat sie sich schon gelöscht,
+steht das auch im Zitat. Der Server sieht nicht, was eine Antwort ist.
+
 ## Smileys
 
 - Die eigenen sind selbst gezeichnet (`smileys/*.svg`) und liegen als Bilder in
@@ -406,6 +437,7 @@ Unterschrift hat.
 - [x] 6b. Sprachnachrichten
 - [x] 6c. Gruppen
 - [x] 6d. Schutz vor Screenshots
+- [x] 6g. Antworten, PDF und Word
 - [x] 6f. YouTube-Links in der App abspielen
 - [ ] 6e. Videos versenden (zurückgestellt, erst nach der Testphase neu überlegen)
 - [x] 7. Fester Schlüssel für die App und Update-Funktion

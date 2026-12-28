@@ -2,21 +2,26 @@ package io.github.ezzyoneat.fuchsbau_messenger
 
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
+import android.provider.OpenableColumns
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 
 /**
- * Speichert und oeffnet eine Sicherung fuer lib/dateiwahl.dart. Android zeigt
- * dafuer sein eigenes Fenster. Die App braucht keine Erlaubnis und bekommt nur
- * die eine Datei, die der Nutzer aussucht.
+ * Speichert und oeffnet Sicherungen und Dokumente fuer lib/dateiwahl.dart.
+ * Android zeigt dafuer sein eigenes Fenster. Die App braucht keine Erlaubnis
+ * und bekommt nur die eine Datei, die der Nutzer aussucht.
  */
 object Dateiwahl {
     const val SPEICHERN = 6
     const val OEFFNEN = 7
     private const val HOECHSTENS = 20 * 1024 * 1024
-    private const val ART = "application/octet-stream"
+    private val ARTEN = mapOf(
+        "pdf" to "application/pdf",
+        "docx" to "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    )
 
     private var frage: MethodChannel.Result? = null
     private var inhalt: ByteArray? = null
@@ -29,12 +34,13 @@ object Dateiwahl {
                     fragen(
                         SPEICHERN,
                         Intent(Intent.ACTION_CREATE_DOCUMENT)
-                            .setType(ART)
+                            .setType(ARTEN[aufruf.argument<String>("endung") ?: ""] ?: "application/octet-stream")
                             .putExtra(Intent.EXTRA_TITLE, aufruf.argument<String>("name")),
                         antwort,
                     )
                 }
-                // Alle Arten: Fuer die eigene Endung kennt Android keine.
+                // Alle Arten: Fuer die eigene Endung kennt Android keine, und
+                // manche Apps geben auch bei einem PDF keine an.
                 "oeffnen" ->
                     fragen(OEFFNEN, Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), antwort)
                 else -> antwort.notImplemented()
@@ -68,12 +74,20 @@ object Dateiwahl {
                     dateien.openOutputStream(datei, "wt")!!.use { it.write(daten!!) }
                     true
                 } else {
-                    dateien.openInputStream(datei)!!.use { Bildwahl.lesen(it, HOECHSTENS)!! }
+                    mapOf(
+                        "name" to name(dateien, datei),
+                        "inhalt" to
+                            dateien.openInputStream(datei)!!.use { Bildwahl.lesen(it, HOECHSTENS)!! },
+                    )
                 }
             }
             fenster.runOnUiThread { beantworten(ergebnis) }
         }.start()
     }
+
+    private fun name(dateien: ContentResolver, datei: Uri): String =
+        dateien.query(datei, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: ""
 
     private fun beantworten(ergebnis: Result<Any>?) {
         val antwort = frage ?: return

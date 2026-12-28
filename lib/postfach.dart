@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'bild_saeubern.dart';
 import 'dateien.dart';
+import 'dokument.dart';
 import 'frist.dart';
 import 'gruppe.dart';
 import 'gruppen.dart';
@@ -209,21 +210,29 @@ class Postfach {
   // einer Gruppe jedes Mitglied. Jeder bekommt einen eigenen Umschlag.
 
   /// Verschlüsselt einen Text, legt ihn in den Chat und in den Ausgang.
-  Future<List<Umschlag>> schreiben(String chat, List<String> an, String text) =>
-      _schreiben(chat, an, text, _neueId(), null);
+  /// [antwortAuf] ist die Nummer der Nachricht, auf die er antwortet.
+  Future<List<Umschlag>> schreiben(
+    String chat,
+    List<String> an,
+    String text, {
+    String? antwortAuf,
+  }) =>
+      _schreiben(chat, an, text, _neueId(), null, antwortAuf);
 
   /// Dasselbe mit Bild.
   Future<List<Umschlag>> bildSchreiben(
     String chat,
     List<String> an,
     String text,
-    SauberesBild bild,
-  ) =>
+    SauberesBild bild, {
+    String? antwortAuf,
+  }) =>
       _anhangSchreiben(
         chat,
         an,
         text,
         bild.bytes,
+        antwortAuf,
         (schluessel, stuecke) => Bild(
           schluessel: schluessel,
           stuecke: stuecke,
@@ -238,13 +247,15 @@ class Postfach {
   Future<List<Umschlag>> tonSchreiben(
     String chat,
     List<String> an,
-    Uint8List ton,
-  ) =>
+    Uint8List ton, {
+    String? antwortAuf,
+  }) =>
       _anhangSchreiben(
         chat,
         an,
         '',
         ton,
+        antwortAuf,
         (schluessel, stuecke) => Aufnahme(
           schluessel: schluessel,
           stuecke: stuecke,
@@ -258,13 +269,15 @@ class Postfach {
   Future<List<Umschlag>> stickerSchreiben(
     String chat,
     List<String> an,
-    SauberesBild bild,
-  ) =>
+    SauberesBild bild, {
+    String? antwortAuf,
+  }) =>
       _anhangSchreiben(
         chat,
         an,
         '',
         bild.bytes,
+        antwortAuf,
         (schluessel, stuecke) => Sticker(
           schluessel: schluessel,
           stuecke: stuecke,
@@ -275,8 +288,28 @@ class Postfach {
         ),
       );
 
-  /// Das sehen nur Versionen, die noch keine Sticker kennen.
-  static const _stickerErsatz = '[Sticker: Dafür brauchst du die neueste Version]';
+  /// Verschickt ein geprüftes Dokument.
+  Future<List<Umschlag>> dokumentSchreiben(
+    String chat,
+    List<String> an,
+    SauberesDokument dokument, {
+    String? antwortAuf,
+  }) =>
+      _anhangSchreiben(
+        chat,
+        an,
+        '',
+        dokument.bytes,
+        antwortAuf,
+        (schluessel, stuecke) => Dokument(
+          schluessel: schluessel,
+          stuecke: stuecke,
+          groesse: dokument.bytes.length,
+          da: true,
+          name: dokument.name,
+          format: dokument.art,
+        ),
+      );
 
   /// Der Inhalt bekommt eine eigene verschlüsselte Datei. Der Schlüssel dafür
   /// steht nur in der (verschlüsselten) Nachricht.
@@ -285,6 +318,7 @@ class Postfach {
     List<String> an,
     String text,
     Uint8List inhalt,
+    String? antwortAuf,
     Anhang Function(Uint8List schluessel, int stuecke) bauen,
   ) async {
     final id = _neueId();
@@ -296,6 +330,7 @@ class Postfach {
         text,
         id,
         bauen(abgelegt.schluessel, abgelegt.stuecke),
+        antwortAuf,
       );
     } catch (_) {
       dateien.loeschen(chat, id);
@@ -309,6 +344,7 @@ class Postfach {
     String eingabe,
     String id,
     Anhang? anhang,
+    String? antwortAuf,
   ) async {
     final text = linksKuerzen(eingabe);
     final inGruppe = gruppen[chat] != null;
@@ -329,11 +365,12 @@ class Postfach {
         'art': 'text',
         'id': id,
         'gruppe': ?(inGruppe ? chat : null),
-        'text': anhang is Sticker ? _stickerErsatz : text,
+        'text': anhang?.ersatz ?? text,
         'zeit': jetzt.millisecondsSinceEpoch,
         'frist': frist.dauer.inSeconds,
         'nachLesen': nachLesen,
         ...?anhang?.inNachricht(da: false),
+        'antwort': ?antwortAuf,
       },
       ablauf,
       fuerChat: (nr) => Nachricht(
@@ -345,6 +382,7 @@ class Postfach {
         ablauf: ablauf,
         nachLesen: nachLesen,
         anhang: anhang,
+        antwortAuf: antwortAuf,
         empfaenger:
             inGruppe ? {for (final code in an) code: Stand.wartet} : null,
       ),
@@ -698,6 +736,8 @@ class Postfach {
               a.breite <= Sticker.kante &&
               a.hoehe >= 1 &&
               a.hoehe <= Sticker.kante,
+          Dokument() => a.groesse <= SauberesDokument.hoechstens &&
+              a.name == SauberesDokument.dateiname(a.name, a.format),
         };
     if (!passt) throw const FormatException('anhang');
     return a;
@@ -722,15 +762,20 @@ class Postfach {
     if (!ablauf.isAfter(jetzt)) return null;
     final text = inhalt['text'] as String;
     final anhang = _anhangPruefen(inhalt);
+    final antwort = inhalt['antwort'] as String?;
+    if (antwort != null && !_idMuster.hasMatch(antwort)) {
+      throw const FormatException('antwort');
+    }
     return Nachricht(
       id: id,
       nr: _naechsteNummer(),
       eigene: false,
-      text: anhang is Sticker ? '' : text,
+      text: anhang?.ersatz == null ? text : '',
       zeit: zeit,
       ablauf: ablauf,
       nachLesen: inhalt['nachLesen'] == true,
       anhang: anhang,
+      antwortAuf: antwort,
       von: von,
     );
   }
@@ -772,7 +817,7 @@ class Postfach {
   Future<List<Umschlag>> gesehen(String chat, Set<String> ids) async {
     DateTime bis(Nachricht n) {
       final ende = _jetzt.add(switch (n.anhang) {
-        null || Sticker() => Frist.nachlesezeit,
+        null || Sticker() || Dokument() => Frist.nachlesezeit,
         Bild() => Frist.bildzeit,
         // Eine Aufnahme muss man auch zu Ende hören können.
         final Aufnahme a => Frist.nachlesezeit + Ton.dauer(a.groesse),

@@ -11,6 +11,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fuchsbau_messenger/bild_saeubern.dart';
+import 'package:fuchsbau_messenger/dokument.dart';
 import 'package:fuchsbau_messenger/frist.dart';
 import 'package:fuchsbau_messenger/gruppe.dart';
 import 'package:fuchsbau_messenger/krypto/code_bindung.dart';
@@ -720,6 +721,49 @@ void main() {
     bericht.zeile('OK  Sticker kommt gleich an, Spion sieht nichts, Fälschung fällt auf');
   });
 
+  test('Dokument als Antwort: kommt gleich an, der Spion sieht nichts', () async {
+    final (a, b) = await zweiFreunde();
+    await b.verbindung.nachrichtSenden(a.code, 'Schickst du mir den Plan?');
+    await warte(() => a.chatMit(b).isNotEmpty);
+    final frage = a.verbindung.chat(b.code).single;
+    final inhalt = File('test/daten/latex.pdf').readAsBytesSync();
+    final pdf = await SauberesDokument.pruefen(inhalt, 'Geheimer Plan.pdf');
+    expect(
+      await a.verbindung.dokumentSenden(b.code, pdf, antwortAuf: frage.id),
+      isNull,
+    );
+    await warte(() => b.verbindung.chat(a.code).lastOrNull?.anhang?.da ?? false);
+    final n = b.verbindung.chat(a.code).last;
+    expect(n.antwortAuf, b.verbindung.chat(a.code).first.id);
+    final da = await b.verbindung.dokumentLesen(a.code, n);
+    expect((da.name, da.art), ('Geheimer Plan.pdf', Dokumentart.pdf));
+    expect(da.bytes, inhalt);
+    await warte(() => Directory('${ordner.path}/dateien').listSync().isEmpty);
+    for (final m in RegExp(r'"(?:daten|inhalt)": ?"([^"]+)"')
+        .allMatches(spion.mitschnitt.toString())) {
+      for (final wort in ['%PDF', 'Geheimer Plan', frage.id]) {
+        expect(enthaelt(base64Decode(m[1]!), ascii.encode(wort)), isFalse);
+      }
+    }
+
+    // Eine veränderte App schickt trotzdem etwas Böses: Der Empfänger bekommt
+    // es nicht auf seine Festplatte.
+    final boese = SauberesDokument(
+      latin1.encode('%PDF-1.7\n1 0 obj << /S /JavaScript /JS (x) >> endobj\n%%EOF'),
+      'Harmlos.pdf',
+      Dokumentart.pdf,
+    );
+    await a.verbindung.dokumentSenden(b.code, boese);
+    await warte(() =>
+        b.verbindung.chat(a.code).length == 3 &&
+        b.verbindung.chat(a.code).last.anhang!.da);
+    await expectLater(
+      b.verbindung.dokumentLesen(a.code, b.verbindung.chat(a.code).last),
+      throwsA(isA<DokumentFehler>()),
+    );
+    bericht.zeile('OK  Dokument kommt gleich an, Spion sieht nichts, Skript fliegt auf');
+  });
+
   group('Gruppen', () {
     bool dabei(Handy h, String id, List<Handy> andere) {
       final g = h.verbindung.gruppe(id);
@@ -763,7 +807,11 @@ void main() {
       await warte(() =>
           texte(b, id).length == 1 && texte(c, id).length == 1);
       // Ben und Clara sind keine Kontakte, in der Gruppe geht es trotzdem.
-      expect(await b.verbindung.nachrichtSenden(id, 'Servus GEHEIM2'), isNull);
+      final gruss = a.verbindung.chat(id).last.id;
+      expect(
+        await b.verbindung.nachrichtSenden(id, 'Servus GEHEIM2', antwortAuf: gruss),
+        isNull,
+      );
       await warte(() =>
           texte(a, id).length == 2 && texte(c, id).length == 2);
       expect(texte(a, id), ['Du: Hallo GEHEIM1', 'Ben: Servus GEHEIM2']);

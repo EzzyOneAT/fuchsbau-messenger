@@ -42,7 +42,7 @@ class FlutterWindow : public Win32Window {
   // Fuchsbau: Bildauswahl fuer lib/bildwahl.dart
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> bilder_;
 
-  // Fuchsbau: Sicherungen fuer lib/dateiwahl.dart
+  // Fuchsbau: Sicherungen und Dokumente fuer lib/dateiwahl.dart
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> datei_;
 
   // Fuchsbau: Sprachnachrichten
@@ -56,8 +56,9 @@ class FlutterWindow : public Win32Window {
 
   // Oeffnet das Fenster "Oeffnen" oder (mit |name|) "Speichern unter". Leer,
   // wenn abgebrochen wurde.
-  std::string DateiWaehlen(const wchar_t* titel, const COMDLG_FILTERSPEC& art,
-                           const std::string* name = nullptr);
+  std::string DateiWaehlen(const COMDLG_FILTERSPEC& art,
+                           const std::wstring& name = L"",
+                           const std::wstring& endung = L"");
 
   // Laesst den Knopf in der Taskleiste blinken (oder hoert damit auf).
   void Blinken(bool an);

@@ -5,8 +5,10 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'angriffe_test.dart' as angriffe;
+import 'antworten_test.dart' as antworten;
 import 'bild_saeubern_test.dart' as bilder;
 import 'boeser_server_test.dart' as server;
+import 'dokument_test.dart' as dokument;
 import 'gruppen_test.dart' as gruppen;
 import 'hilfsfunktionen_test.dart' as hilfe;
 import 'loeschen_test.dart' as loeschen;
@@ -28,6 +30,8 @@ void main() {
     group('Status', status.main);
     group('Smileys', smileys.main);
     group('Sticker', sticker.main);
+    group('Dokumente', dokument.main);
+    group('Antworten', antworten.main);
     group('Sicherung', sicherung.main);
     group('Updates', update.main);
     group('Böser Server', server.main);

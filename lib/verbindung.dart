@@ -8,6 +8,7 @@ import 'bild_saeubern.dart';
 import 'blockliste.dart';
 import 'code.dart';
 import 'dateien.dart';
+import 'dokument.dart';
 import 'frist.dart';
 import 'gruppe.dart';
 import 'gruppenpflege.dart';
@@ -753,6 +754,15 @@ class Verbindung extends ChangeNotifier {
     return postfach.dateien.lesen(code, n.id, anhang);
   }
 
+  /// Entschlüsselt ein Dokument zum Speichern. Der Absender könnte eine
+  /// veränderte App haben, darum wird es hier noch einmal geprüft. Wirft
+  /// [DateiFehler] oder [DokumentFehler].
+  Future<SauberesDokument> dokumentLesen(String code, Nachricht n) async =>
+      SauberesDokument.pruefen(
+        await anhangLesen(code, n),
+        (n.anhang! as Dokument).name,
+      );
+
   Frist fristFuer(String code) =>
       _postfach?.fristFuer(code) ?? Frist.stunden24;
 
@@ -953,20 +963,39 @@ class Verbindung extends ChangeNotifier {
 
   /// Verschlüsselt und verschickt. Gibt null zurück, wenn alles geklappt hat,
   /// sonst einen Fehlertext. Es wird NIE etwas unverschlüsselt gesendet.
-  /// [chat] ist der Code eines Kontakts oder die Nummer einer Gruppe.
-  Future<String?> nachrichtSenden(String chat, String text) =>
+  /// [chat] ist der Code eines Kontakts oder die Nummer einer Gruppe,
+  /// [antwortAuf] die Nummer der Nachricht, auf die man antwortet.
+  Future<String?> nachrichtSenden(
+    String chat,
+    String text, {
+    String? antwortAuf,
+  }) =>
       _verschicken(
         chat,
-        (postfach, an) async =>
-            postfach.schreiben(chat, an, await _linksSaeubern(text)),
+        (postfach, an) async => postfach.schreiben(
+          chat,
+          an,
+          await _linksSaeubern(text),
+          antwortAuf: antwortAuf,
+        ),
       );
 
   /// Verschickt ein Bild in Originalqualität, aber ohne versteckte Daten.
-  Future<String?> bildSenden(String chat, String text, SauberesBild bild) =>
+  Future<String?> bildSenden(
+    String chat,
+    String text,
+    SauberesBild bild, {
+    String? antwortAuf,
+  }) =>
       _verschicken(
         chat,
-        (postfach, an) async =>
-            postfach.bildSchreiben(chat, an, await _linksSaeubern(text), bild),
+        (postfach, an) async => postfach.bildSchreiben(
+          chat,
+          an,
+          await _linksSaeubern(text),
+          bild,
+          antwortAuf: antwortAuf,
+        ),
       );
 
   /// Benutzen nur die Tests, um TikTok nachzuspielen.
@@ -990,17 +1019,38 @@ class Verbindung extends ChangeNotifier {
   /// Die eigenen, oder null ohne Konto.
   Stickersammlung? get sticker => _postfach?.sticker;
 
-  Future<String?> stickerSenden(String chat, String id) => _verschicken(
+  Future<String?> stickerSenden(String chat, String id, {String? antwortAuf}) =>
+      _verschicken(
         chat,
         (postfach, an) async => postfach.stickerSchreiben(
           chat,
           an,
           await postfach.sticker.lesen(id),
+          antwortAuf: antwortAuf,
         ),
       );
 
-  Future<String?> tonSenden(String chat, Uint8List ton) =>
-      _verschicken(chat, (postfach, an) => postfach.tonSchreiben(chat, an, ton));
+  Future<String?> tonSenden(String chat, Uint8List ton, {String? antwortAuf}) =>
+      _verschicken(
+        chat,
+        (postfach, an) =>
+            postfach.tonSchreiben(chat, an, ton, antwortAuf: antwortAuf),
+      );
+
+  Future<String?> dokumentSenden(
+    String chat,
+    SauberesDokument dokument, {
+    String? antwortAuf,
+  }) =>
+      _verschicken(
+        chat,
+        (postfach, an) => postfach.dokumentSchreiben(
+          chat,
+          an,
+          dokument,
+          antwortAuf: antwortAuf,
+        ),
+      );
 
   Future<String?> _verschicken(
     String chat,

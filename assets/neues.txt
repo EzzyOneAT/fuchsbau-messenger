@@ -1,3 +1,11 @@
+# 0.11.4
+Neu
+- Auf eine bestimmte Nachricht antworten: Wisch sie nach rechts, oder drück lange darauf (am PC Rechtsklick) und tippe oben auf den Pfeil. Über deiner Antwort steht dann, worauf sie sich bezieht.
+- PDF- und Word-Dateien verschicken: Tippe auf die Büroklammer. Bilder findest du jetzt auch dort.
+Sicherer
+- Die App prüft jedes Dokument vor dem Senden und noch einmal vor dem Speichern. Skripte, Makros, versteckte Dateien und heimliche Verbindungen ins Internet lässt sie nicht durch.
+- Freunde brauchen auch diese Version, um Dokumente und Antworten zu sehen.
+
 # 0.11.3
 Neu
 - Eigene Sticker: In der Smiley-Auswahl gibt es einen neuen Reiter. Dort machst du aus jedem Bild einen Sticker, am schönsten mit durchsichtigem Hintergrund. Antippen verschickt ihn, lange drücken löscht ihn. Freunde brauchen auch diese Version.

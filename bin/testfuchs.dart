@@ -124,6 +124,7 @@ class Testfuchs {
         null => n.text,
         final Bild b => '[Bild ${b.breite} x ${b.hoehe}] ${n.text}'.trim(),
         Sticker() => '[Sticker]',
+        final Dokument d => '[Dokument ${d.name}]',
         final Aufnahme a =>
           '[Sprachnachricht ${Ton.text(Ton.dauer(a.groesse))}]',
       };

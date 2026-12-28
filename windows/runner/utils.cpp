@@ -67,3 +67,13 @@ std::string Utf8FromUtf16(const wchar_t* utf16_string) {
   }
   return utf8_string;
 }
+
+std::wstring Utf16FromUtf8(const std::string& utf8_string) {
+  const int laenge = static_cast<int>(utf8_string.size());
+  std::wstring ergebnis(
+      ::MultiByteToWideChar(CP_UTF8, 0, utf8_string.data(), laenge, nullptr, 0),
+      L'\0');
+  ::MultiByteToWideChar(CP_UTF8, 0, utf8_string.data(), laenge, ergebnis.data(),
+                        static_cast<int>(ergebnis.size()));
+  return ergebnis;
+}
