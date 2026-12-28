@@ -153,6 +153,50 @@ void main() {
     bericht.zeile('OK  Entfernte Mitglieder: weder lesen noch schreiben');
   });
 
+  test('Löschfrist nachträglich: gilt für alle, aber nur vom Absender', () async {
+    final r = await Runde.mitGruppe();
+    final post = await r.schreiben(1, 'von mir');
+    for (final u in post) {
+      await r.zustellen(1, u);
+    }
+    final id = post.first.nachricht;
+    Future<List<Umschlag>> aendern(Frist frist) => r.post[1]
+        .fristAendern(gid, [r.code(0), r.code(2)], {id}, frist);
+    Duration rest(int i) => r.post[i].rest(r.post[i].chat(gid).single);
+
+    // Der Chef darf viel, aber nicht das.
+    final falsch = {
+      'art': 'frist',
+      'gruppe': gid,
+      'fristen': {id: 1},
+      'nachLesen': false,
+    };
+    expect((await r.roh(0, 2, falsch)).$1, Eingang.frist);
+    expect(rest(2), greaterThan(const Duration(hours: 23)));
+
+    expect(r.post[1].kuerzungen(gid, {id}), isEmpty);
+    for (final u in post) {
+      await r.post[1].rueckmeldung(u.id, Stand.angenommen);
+    }
+    for (final u in await aendern(Frist.stunde1)) {
+      expect((await r.zustellen(1, u)).$1, Eingang.frist);
+    }
+    expect({for (final k in r.post[1].kuerzungen(gid, {id})) k['id']},
+        {for (final u in post) u.id});
+    for (final i in [0, 1, 2]) {
+      expect(rest(i), lessThanOrEqualTo(const Duration(hours: 1)));
+    }
+    // Einer hatte sie schon gelesen: Er bestätigt gleich, der andere erst später.
+    await r.post[0].gesehen(gid, {id});
+    for (final u in await aendern(Frist.nachLesen)) {
+      await r.zustellen(1, u);
+    }
+    expect(await r.post[2].nochmalGesehen(gid), isEmpty);
+    await r.zustellen(0, (await r.post[0].nochmalGesehen(gid)).single);
+    expect(r.post[1].chat(gid).single.empfaenger!.keys, [r.code(2)]);
+    bericht.zeile('OK  Gruppe: Frist ändert nur, wer es geschrieben hat');
+  });
+
   test('Vor dem Beitreten kommt nichts an', () async {
     final r = await Runde.mitGruppe();
     await r.post[2].gruppen.aendern(gid, (g) => g.mit(beigetreten: false));

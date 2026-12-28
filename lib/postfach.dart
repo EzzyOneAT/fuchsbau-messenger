@@ -40,6 +40,9 @@ class Umschlag {
 
   String get nachricht => id.split('.').first;
 
+  Umschlag mitAblauf(DateTime ablauf) =>
+      Umschlag(nr, an, id, art, inhalt, ablauf, stuecke: stuecke, chat: chat);
+
   Map<String, dynamic> zuJson() => {
         'an': an,
         'chat': chat,
@@ -66,6 +69,7 @@ class Umschlag {
 enum Eingang {
   nachricht,
   lesebestaetigung,
+  frist, // Der Absender hat die Löschfrist seiner Nachrichten geändert.
   abgelaufen,
   schonDa,
   gruppe, // neue Mitgliederliste
@@ -321,6 +325,97 @@ class Postfach {
     );
   }
 
+  /// Wie eine eigene Nachricht mit einer anderen Löschfrist aussieht. Sie zählt
+  /// ab jetzt, aber nie über 24 Stunden nach dem Absenden hinaus. Was noch
+  /// nicht zugestellt ist, kann nur früher verschwinden, denn der Server hebt
+  /// es nicht länger auf.
+  Nachricht _mitFrist(Nachricht n, Frist frist) {
+    // Der Anhang lädt noch hoch, und die Nachricht kommt erst danach. Die neue
+    // Frist würde sie überholen.
+    if (n.anhang != null && n.stand == Stand.wartet) return n;
+    var ablauf = _jetzt.add(frist.dauer);
+    for (final grenze in [
+      n.zeit.add(Frist.laengste),
+      if (n.stand != Stand.zugestellt) n.ablauf,
+    ]) {
+      if (ablauf.isAfter(grenze)) ablauf = grenze;
+    }
+    return n.mit(ablauf: ablauf, nachLesen: frist == Frist.nachLesen);
+  }
+
+  /// Würde diese Frist an der Nachricht etwas ändern?
+  bool fristPasst(Nachricht n, Frist frist) {
+    final neu = _mitFrist(n, frist);
+    return neu.ablauf != n.ablauf || neu.nachLesen != n.nachLesen;
+  }
+
+  /// Ändert die Löschfrist eigener Nachrichten, hier und bei allen Empfängern.
+  Future<List<Umschlag>> fristAendern(
+    String chat,
+    List<String> an,
+    Set<String> ids,
+    Frist frist,
+  ) async {
+    final neu = {
+      for (final n in this.chat(chat))
+        if (ids.contains(n.id) && n.eigene && fristPasst(n, frist))
+          n.id: _mitFrist(n, frist),
+    };
+    if (neu.isEmpty) return const [];
+    // Erst beim Speichern nachsehen: Inzwischen könnte eine gelöscht oder
+    // zugestellt worden sein.
+    List<Nachricht> nachrichten() => [
+          for (final n in this.chat(chat))
+            if (neu[n.id] case final x?)
+              n.mit(ablauf: x.ablauf, nachLesen: x.nachLesen),
+        ];
+    List<Umschlag> wartende() => [
+          for (final u in _ausgang.values)
+            if (u.chat == chat)
+              if (neu[u.nachricht] case final x?) u.mitAblauf(x.ablauf),
+        ];
+    final umschlaege = await _verschicken(
+      chat,
+      an,
+      _neueId(),
+      {
+        'art': 'frist',
+        'gruppe': ?(gruppen[chat] == null ? null : chat),
+        // Ab dem Absenden, wie in der Nachricht selbst.
+        'fristen': {
+          for (final n in neu.values)
+            n.id: n.ablauf.difference(n.zeit).inSeconds,
+        },
+        'nachLesen': frist == Frist.nachLesen,
+      },
+      _jetzt.add(Frist.laengste),
+      mitspeichern: () {
+        for (final n in nachrichten()) {
+          _tresor.schreiben(_name(chat, n.id), _bytes(n.zuJson()));
+        }
+        for (final u in wartende()) {
+          _tresor.schreiben('ausgang/${u.nr}', _bytes(u.zuJson()));
+        }
+      },
+    );
+    for (final u in wartende()) {
+      _ausgang[u.nr] = u;
+    }
+    for (final n in nachrichten()) {
+      _neuerCountdown(chat, n);
+    }
+    return umschlaege;
+  }
+
+  /// Bittet den Server, das noch nicht Abgeholte auch früher zu löschen.
+  List<Map<String, dynamic>> kuerzungen(String chat, Set<String> ids) => [
+        for (final n in this.chat(chat))
+          if (n.eigene && ids.contains(n.id))
+            for (final MapEntry(key: id, value: stand) in n.sendungen.entries)
+              if (stand == Stand.angenommen)
+                {'typ': 'kuerzen', 'id': id, 'frist': rest(n).inSeconds + 1},
+      ];
+
   /// Leere Sendung, die nur eine neue Sitzung beginnt. Nötig, wenn der
   /// andere noch eine alte Sitzung benutzt, die wir nicht mehr haben.
   /// Nebenbei erfährt er, welches Profilbild und welchen Status wir von ihm
@@ -423,9 +518,7 @@ class Postfach {
       for (final liste in _chats.values)
         for (final n in liste)
           if (n.eigene)
-            for (final MapEntry(key: id, value: stand)
-                in n.empfaenger?.map((c, s) => MapEntry('${n.id}.$c', s)).entries ??
-                    {n.id: n.stand}.entries)
+            for (final MapEntry(key: id, value: stand) in n.sendungen.entries)
               if (stand == Stand.angenommen) id,
     ];
     for (final id in angenommen) {
@@ -447,7 +540,8 @@ class Postfach {
     required bool istKontakt,
   }) async {
     final weg = <String>[];
-    final gelesen = <Nachricht>[];
+    final geaendert = <Nachricht>[];
+    final nochmal = <String>{};
     final (eingang, neu, chat) =
         await krypto.entschluesseln(von, art, bytes, (inhalt) {
       final gruppe = inhalt['gruppe'];
@@ -490,10 +584,34 @@ class Postfach {
             } else {
               final neu = n.mit(empfaenger: rest);
               _tresor.schreiben(_name(chat, id), _bytes(neu.zuJson()));
-              gelesen.add(neu);
+              geaendert.add(neu);
             }
           }
           return (Eingang.lesebestaetigung, null, chat);
+        case 'frist':
+          final fristen = inhalt['fristen'] as Map<String, dynamic>;
+          for (final MapEntry(key: id, value: sekunden) in fristen.entries) {
+            final n = nachricht(chat, id);
+            // Nur, wer sie geschrieben hat. Nach dem Lesen läuft der Countdown
+            // schon, daran ändert niemand mehr etwas.
+            if (n == null || n.eigene || n.istHinweis) continue;
+            if ((n.von ?? chat) != von || n.nachLesen && n.gesehen) continue;
+            final nachLesen = inhalt['nachLesen'] == true;
+            final neu = n.mit(
+              ablauf: n.zeit.add(_dauer(sekunden)),
+              nachLesen: nachLesen,
+              gesehen: n.gesehen && !nachLesen,
+            );
+            if (neu.ablauf.isAfter(_jetzt)) {
+              _tresor.schreiben(_name(chat, id), _bytes(neu.zuJson()));
+              geaendert.add(neu);
+              if (n.gesehen && nachLesen) nochmal.add(id);
+            } else {
+              _tresor.schreiben(_name(chat, id), null);
+              weg.add(id);
+            }
+          }
+          return (Eingang.frist, null, chat);
         // Nur von einem Kontakt direkt, nie über eine Gruppe.
         case 'profilbild' when chat == von:
           profilbilder.empfangen(von, inhalt);
@@ -518,9 +636,10 @@ class Postfach {
     for (final id in weg) {
       dateien.loeschen(chat, id);
     }
-    for (final n in gelesen) {
-      _ersetzen(chat, n);
+    for (final n in geaendert) {
+      eingang == Eingang.frist ? _neuerCountdown(chat, n) : _ersetzen(chat, n);
     }
+    _nochmal.addAll(nochmal);
     if (neu != null) {
       _merken(chat, neu);
       final liste = _chats[chat]!;
@@ -552,6 +671,10 @@ class Postfach {
     return a;
   }
 
+  /// Nie länger als 24 Stunden, egal was der Absender behauptet.
+  static Duration _dauer(Object? sekunden) =>
+      Duration(seconds: (sekunden as int).clamp(1, Frist.laengste.inSeconds));
+
   /// Prüft die Angaben des Absenders. null = schon abgelaufen.
   Nachricht? _pruefen(Map<String, dynamic> inhalt, String? von) {
     final id = inhalt['id'] as String;
@@ -561,12 +684,9 @@ class Postfach {
       inhalt['zeit'] as int,
       isUtc: true,
     );
-    // Nie länger als 24 Stunden, egal was der Absender behauptet.
-    final sekunden = (inhalt['frist'] as int).clamp(1, Frist.laengste.inSeconds);
-    final frist = Duration(seconds: sekunden);
     // Geht die Uhr des Absenders vor, zählt unsere.
     final zeit = gesendet.isAfter(jetzt) ? jetzt : gesendet;
-    final ablauf = zeit.add(frist);
+    final ablauf = zeit.add(_dauer(inhalt['frist']));
     if (!ablauf.isAfter(jetzt)) return null;
     return Nachricht(
       id: id,
@@ -658,6 +778,17 @@ class Postfach {
           'ids': ids.take(100).toList(),
         }),
     ];
+  }
+
+  // Schon gelesen, und jetzt will der Absender „nach dem Lesen“.
+  final _nochmal = <String>{};
+
+  /// Die gelten als eben gelesen: Der Countdown läuft, und der Absender bekommt
+  /// die Bestätigung.
+  Future<List<Umschlag>> nochmalGesehen(String chat) {
+    final ids = {..._nochmal};
+    _nochmal.clear();
+    return gesehen(chat, ids);
   }
 
   /// Zeigt eine Zeile, die nur im Arbeitsspeicher steht.
@@ -831,13 +962,19 @@ class Postfach {
     _countdown(code, n);
   }
 
+  /// Nur hier darf es auch länger werden: Der Absender hat die Frist geändert.
+  void _neuerCountdown(String code, Nachricht n) {
+    _spaetestens.remove(_name(code, n.id));
+    _ersetzen(code, n);
+  }
+
   void _countdown(String code, Nachricht n) {
     var rest = n.ablauf.difference(_jetzt);
     if (rest > Frist.laengste) rest = Frist.laengste;
     final neu = _stoppuhr.elapsed + rest;
     final name = _name(code, n.id);
     final alt = _spaetestens[name];
-    // Ein Countdown darf nur kürzer werden, nie länger.
+    // Von selbst darf ein Countdown nur kürzer werden, nie länger.
     if (alt == null || neu < alt) _spaetestens[name] = neu;
   }
 

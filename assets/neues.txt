@@ -1,3 +1,9 @@
+# 0.11.0
+Neu
+- Löschfrist nachträglich ändern: Drück im Chat lange auf deine Nachricht (am PC Rechtsklick), markiere bei Bedarf weitere und tippe oben auf die Uhr. Das klappt nur bei Freunden, die auch schon diese Version haben.
+- Wisch auf der Hauptseite nach links, und du bist in den Einstellungen. Nach rechts geht es zurück.
+- Acht neue Axolotl-Smileys, und der starrende Smiley schaut noch erschrockener.
+
 # 0.10.10
 Neu
 - Smileys: Das lachende Zeichen neben dem Text öffnet die Auswahl. Es gibt 39 eigene vom Fuchsbau, vom coolen Fuchs bis zur doofen Taube, und dazu die gewöhnlichen Emojis.

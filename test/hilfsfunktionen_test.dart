@@ -363,9 +363,20 @@ void main() {
 
   test('assets/neues.txt passt zur Version', () {
     final alle = neuesLesen(File('assets/neues.txt').readAsStringSync());
-    final teile = versionsName.split('.').map(int.parse).toList();
-    final naechste = '${teile[0]}.${teile[1]}.${teile[2] + 1}';
-    expect(alle.first.version, anyOf(versionsName, naechste));
+    final oben = alle.first.version;
+    expect(oben == versionsName || istNeuer(oben, versionsName), isTrue);
     expect(alle.every((n) => n.text.isNotEmpty), isTrue);
+    for (var i = 1; i < alle.length; i++) {
+      expect(istNeuer(alle[i - 1].version, alle[i].version), isTrue);
+    }
+  });
+
+  test('Welche Version ist neuer?', () {
+    for (final neu in ['0.10.11', '0.11.0', '0.11.5', '1.0.0']) {
+      expect(istNeuer(neu, '0.10.10'), isTrue, reason: neu);
+    }
+    for (final alt in ['0.10.10', '0.10.9', '0.9.99', '0.11', 'v0.11.0', '0.11.0 neu', '']) {
+      expect(istNeuer(alt, '0.10.10'), isFalse, reason: alt);
+    }
   });
 }

@@ -151,149 +151,152 @@ class _EinstellungenSeiteState extends State<EinstellungenSeite>
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Einstellungen')),
-      body: SafeArea(
-        child: ListenableBuilder(
-          listenable: widget.verbindung,
-          builder: (context, _) => ListView(
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            children: [
-              ListTile(
-                leading: Profilbild(
-                  name: widget.verbindung.meinName,
-                  bild: widget.verbindung.profilbild(widget.konto.code),
-                ),
-                title: Text(widget.verbindung.meinName),
-                subtitle: Text(widget.konto.code),
-                trailing: const Icon(Icons.edit_outlined),
-                onTap: () => _oeffnen(
-                  ProfilSeite(konto: widget.konto, verbindung: widget.verbindung),
-                ),
-              ),
-              ListTile(
-                leading: Icon(
-                  Icons.circle,
-                  color: Farben.fuer(widget.verbindung.meinStatus.lage),
-                ),
-                title: const Text('Status'),
-                subtitle: Text(widget.verbindung.meinStatus.zeile(online: true)),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => _oeffnen(StatusSeite(verbindung: widget.verbindung)),
-              ),
-              if (widget.verbindung.darfEinladen)
+      body: Wischen(
+        nachRechts: () => Navigator.pop(context),
+        child: SafeArea(
+          child: ListenableBuilder(
+            listenable: widget.verbindung,
+            builder: (context, _) => ListView(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              children: [
                 ListTile(
-                  leading: const Icon(Icons.person_add_alt),
-                  title: const Text('Freund einladen'),
-                  subtitle: const Text('Für jemanden, der noch kein Konto hat'),
-                  trailing: const Icon(Icons.chevron_right),
+                  leading: Profilbild(
+                    name: widget.verbindung.meinName,
+                    bild: widget.verbindung.profilbild(widget.konto.code),
+                  ),
+                  title: Text(widget.verbindung.meinName),
+                  subtitle: Text(widget.konto.code),
+                  trailing: const Icon(Icons.edit_outlined),
                   onTap: () => _oeffnen(
-                    EinladenSeite(
-                      konto: widget.konto,
-                      verbindung: widget.verbindung,
+                    ProfilSeite(konto: widget.konto, verbindung: widget.verbindung),
+                  ),
+                ),
+                ListTile(
+                  leading: Icon(
+                    Icons.circle,
+                    color: Farben.fuer(widget.verbindung.meinStatus.lage),
+                  ),
+                  title: const Text('Status'),
+                  subtitle: Text(widget.verbindung.meinStatus.zeile(online: true)),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => _oeffnen(StatusSeite(verbindung: widget.verbindung)),
+                ),
+                if (widget.verbindung.darfEinladen)
+                  ListTile(
+                    leading: const Icon(Icons.person_add_alt),
+                    title: const Text('Freund einladen'),
+                    subtitle: const Text('Für jemanden, der noch kein Konto hat'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => _oeffnen(
+                      EinladenSeite(
+                        konto: widget.konto,
+                        verbindung: widget.verbindung,
+                      ),
                     ),
                   ),
+                ListTile(
+                  leading: const Icon(Icons.save_outlined),
+                  title: const Text('Konto sichern'),
+                  subtitle: const Text('Für ein neues Gerät oder den Notfall'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () =>
+                      _oeffnen(SicherungSeite(verbindung: widget.verbindung)),
                 ),
-              ListTile(
-                leading: const Icon(Icons.save_outlined),
-                title: const Text('Konto sichern'),
-                subtitle: const Text('Für ein neues Gerät oder den Notfall'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () =>
-                    _oeffnen(SicherungSeite(verbindung: widget.verbindung)),
-              ),
-              ListTile(
-                leading: const Icon(Icons.block),
-                title: const Text('Blockierte Kontakte'),
-                subtitle: Text(switch (widget.verbindung.blockierte.length) {
-                  0 => 'Niemand',
-                  final zahl => '$zahl',
-                }),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () =>
-                    _oeffnen(BlockierteSeite(verbindung: widget.verbindung)),
-              ),
-              const Divider(height: 24),
-              SwitchListTile(
-                secondary: const Icon(Icons.notifications_outlined),
-                title: const Text('Benachrichtigungen'),
-                subtitle: const Text(
-                  'Ohne Namen und Text. Google erfährt nichts davon.',
+                ListTile(
+                  leading: const Icon(Icons.block),
+                  title: const Text('Blockierte Kontakte'),
+                  subtitle: Text(switch (widget.verbindung.blockierte.length) {
+                    0 => 'Niemand',
+                    final zahl => '$zahl',
+                  }),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () =>
+                      _oeffnen(BlockierteSeite(verbindung: widget.verbindung)),
                 ),
-                value: widget.verbindung.benachrichtigungen,
-                onChanged: _benachrichtigung,
-              ),
-              SwitchListTile(
-                secondary: const Icon(Icons.fingerprint),
-                title: const Text('App-Sperre'),
-                subtitle: const Text(
-                  'Öffnen nur mit Gesicht, Fingerabdruck oder der PIN dieses '
-                  'Geräts',
-                ),
-                value: widget.verbindung.sperreAktiv,
-                onChanged: _sperre,
-              ),
-              if (_akkuFrei == false && widget.verbindung.benachrichtigungen)
-                const ListTile(
-                  leading: Icon(Icons.battery_alert, color: Farben.fuchs),
-                  title: Text('Akkusparen bremst die App'),
-                  subtitle: Text(
-                    'Antippen und erlauben, sonst kommen Nachrichten im '
-                    'Hintergrund verspätet an.',
+                const Divider(height: 24),
+                SwitchListTile(
+                  secondary: const Icon(Icons.notifications_outlined),
+                  title: const Text('Benachrichtigungen'),
+                  subtitle: const Text(
+                    'Ohne Namen und Text. Google erfährt nichts davon.',
                   ),
-                  onTap: Melder.akkuFragen,
+                  value: widget.verbindung.benachrichtigungen,
+                  onChanged: _benachrichtigung,
                 ),
-              if (_dienstSichtbar == true &&
-                  widget.verbindung.benachrichtigungen)
-                const ListTile(
-                  leading: Icon(Icons.visibility_off_outlined),
-                  title: Text('„Fuchsbau wacht“ ausblenden'),
-                  subtitle: Text(
-                    'Antippen und dort den Schalter ausschalten. Nachrichten '
-                    'kommen trotzdem weiter an.',
+                SwitchListTile(
+                  secondary: const Icon(Icons.fingerprint),
+                  title: const Text('App-Sperre'),
+                  subtitle: const Text(
+                    'Öffnen nur mit Gesicht, Fingerabdruck oder der PIN dieses '
+                    'Geräts',
                   ),
-                  onTap: Melder.dienstAusblenden,
+                  value: widget.verbindung.sperreAktiv,
+                  onChanged: _sperre,
                 ),
-              ListTile(
-                leading: const Icon(Icons.dns_outlined),
-                title: const Text('Server'),
-                subtitle: Text(
-                  '${widget.konto.adresse.host}:${widget.konto.adresse.port}',
+                if (_akkuFrei == false && widget.verbindung.benachrichtigungen)
+                  const ListTile(
+                    leading: Icon(Icons.battery_alert, color: Farben.fuchs),
+                    title: Text('Akkusparen bremst die App'),
+                    subtitle: Text(
+                      'Antippen und erlauben, sonst kommen Nachrichten im '
+                      'Hintergrund verspätet an.',
+                    ),
+                    onTap: Melder.akkuFragen,
+                  ),
+                if (_dienstSichtbar == true &&
+                    widget.verbindung.benachrichtigungen)
+                  const ListTile(
+                    leading: Icon(Icons.visibility_off_outlined),
+                    title: Text('„Fuchsbau wacht“ ausblenden'),
+                    subtitle: Text(
+                      'Antippen und dort den Schalter ausschalten. Nachrichten '
+                      'kommen trotzdem weiter an.',
+                    ),
+                    onTap: Melder.dienstAusblenden,
+                  ),
+                ListTile(
+                  leading: const Icon(Icons.dns_outlined),
+                  title: const Text('Server'),
+                  subtitle: Text(
+                    '${widget.konto.adresse.host}:${widget.konto.adresse.port}',
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: _server,
                 ),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: _server,
-              ),
-              ListTile(
-                leading: const Icon(Icons.code),
-                title: const Text('Quellcode'),
-                subtitle: const Text('Sieh nach, was die App wirklich tut'),
-                trailing: const Icon(Icons.open_in_new),
-                onTap: _quellcode,
-              ),
-              ListTile(
-                leading: const Icon(Icons.description_outlined),
-                title: const Text('Lizenzen'),
-                subtitle: const Text('Wer an den benutzten Teilen mitgebaut hat'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => showLicensePage(
-                  context: context,
-                  applicationName: 'Fuchsbau Messenger',
+                ListTile(
+                  leading: const Icon(Icons.code),
+                  title: const Text('Quellcode'),
+                  subtitle: const Text('Sieh nach, was die App wirklich tut'),
+                  trailing: const Icon(Icons.open_in_new),
+                  onTap: _quellcode,
                 ),
-              ),
-              ListTile(
-                leading: const Icon(Icons.system_update_outlined),
-                title: const Text('Version $versionsName'),
-                subtitle: const Text('Antippen: Was ist neu?'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: _neues,
-              ),
-              const Divider(height: 24),
-              ListTile(
-                leading: const Icon(Icons.delete_outline),
-                title: const Text('Konto löschen'),
-                iconColor: Farben.warnung,
-                textColor: Farben.warnung,
-                onTap: _loeschen,
-              ),
-            ],
+                ListTile(
+                  leading: const Icon(Icons.description_outlined),
+                  title: const Text('Lizenzen'),
+                  subtitle: const Text('Wer an den benutzten Teilen mitgebaut hat'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => showLicensePage(
+                    context: context,
+                    applicationName: 'Fuchsbau Messenger',
+                  ),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.system_update_outlined),
+                  title: const Text('Version $versionsName'),
+                  subtitle: const Text('Antippen: Was ist neu?'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: _neues,
+                ),
+                const Divider(height: 24),
+                ListTile(
+                  leading: const Icon(Icons.delete_outline),
+                  title: const Text('Konto löschen'),
+                  iconColor: Farben.warnung,
+                  textColor: Farben.warnung,
+                  onTap: _loeschen,
+                ),
+              ],
+            ),
           ),
         ),
       ),

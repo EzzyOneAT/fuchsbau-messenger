@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fuchsbau_messenger/bild_saeubern.dart';
@@ -57,6 +58,13 @@ class _MitKontakt extends Verbindung {
   Future<String?> nachrichtSenden(String chat, String text) async {
     gesendetes.add(text);
     return fehler;
+  }
+
+  final geaendert = <String>[];
+  @override
+  Future<String?> fristAendern(String chat, Set<String> ids, Frist frist) async {
+    geaendert.add('${ids.join(',')} ${frist.name}');
+    return null;
   }
 
   @override
@@ -432,6 +440,100 @@ void _tests() {
     await tester.showKeyboard(find.byType(TextField));
     await tester.pump();
     expect(find.byType(SmileyAuswahl), findsNothing);
+    await aufhoeren(tester, v);
+  });
+
+  testWidgets('Eigene Nachrichten markieren und die Löschfrist ändern',
+      (tester) async {
+    final krypto = (await tester.runAsync(() => Krypto.neu(Tresor.imSpeicher({
+          for (final (i, eigene) in [true, true, false].indexed)
+            'chat/$partner/nachricht-$i': utf8.encode(jsonEncode(Nachricht(
+              id: 'nachricht-$i',
+              nr: i,
+              eigene: eigene,
+              text: 'Text $i',
+              zeit: DateTime.now().toUtc(),
+              ablauf: DateTime.now().toUtc().add(Frist.laengste),
+              stand: Stand.zugestellt,
+            ).zuJson())),
+        }))))!;
+    final v = _MitKontakt()..starten(testKonto(krypto), krypto);
+    await tester.pumpWidget(
+      MaterialApp(home: ChatSeite(verbindung: v, partner: partner)),
+    );
+    await warten(tester);
+    // Fremde lassen sich nicht markieren.
+    await tester.longPress(find.text('Text 2', findRichText: true));
+    await tester.pump();
+    expect(find.textContaining('markiert'), findsNothing);
+    await tester.showKeyboard(find.byType(TextField));
+    await tester.longPress(find.text('Text 0', findRichText: true));
+    await tester.pump();
+    expect(find.text('1 markiert'), findsOneWidget);
+    expect(tester.testTextInput.isVisible, isFalse); // keine Tastatur mehr
+    // Jetzt reicht antippen, auch zum Abwählen, und „Zurück“ hört auf.
+    await tester.tap(find.text('Text 1', findRichText: true), warnIfMissed: false);
+    await tester.pump();
+    expect(find.text('2 markiert'), findsOneWidget);
+    await tester.tap(find.text('Text 0', findRichText: true), warnIfMissed: false);
+    await tester.pump();
+    expect(find.text('1 markiert'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(find.text('Anna'), findsOneWidget);
+    // Am PC geht auch die rechte Maustaste.
+    await tester.tap(find.text('Text 1', findRichText: true),
+        buttons: kSecondaryButton);
+    await tester.pump();
+    await tester.tap(find.byTooltip('Löschfrist der markierten ändern'));
+    await tester.pumpAndSettle();
+    final schon = tester.widget<ListTile>(
+      find.widgetWithText(ListTile, '24 Stunden nach dem Absenden'),
+    );
+    expect(schon.enabled, isFalse); // So ist es ja schon.
+    await tester.tap(find.text('Nach 1 Stunde'));
+    await tester.pump();
+    expect(find.text('Anna'), findsOneWidget);
+    await warten(tester);
+    expect(v.geaendert, ['nachricht-1 stunde1']);
+    expect(find.text('Löschfrist geändert.'), findsOneWidget);
+    await aufhoeren(tester, v);
+  });
+
+  testWidgets('Wischen: nach links in die Einstellungen, nach rechts zurück',
+      (tester) async {
+    final krypto = (await tester.runAsync(() => Krypto.neu(Tresor.imSpeicher())))!;
+    final konto = testKonto(krypto);
+    final v = Verbindung()..starten(konto, krypto);
+    await tester.pumpWidget(MaterialApp(
+      home: KontakteSeite(
+        konto: konto,
+        verbindung: v,
+        onKontoGeaendert: (_) async {},
+        onAbmelden: () async {},
+      ),
+    ));
+    await warten(tester);
+    if (find.text('Alles klar').evaluate().isNotEmpty) {
+      await tester.tap(find.text('Alles klar'));
+      await tester.pumpAndSettle();
+    }
+    Future<void> wischen(double x, double y) async {
+      await tester.flingFrom(const Offset(400, 300), Offset(x, y), 1000);
+      await tester.pumpAndSettle();
+    }
+
+    await wischen(200, 0);
+    await wischen(0, -200);
+    expect(find.text('Einstellungen'), findsNothing);
+    await wischen(-200, 0);
+    expect(find.text('Einstellungen'), findsOneWidget);
+    await wischen(-200, 0);
+    await wischen(0, -200);
+    expect(find.text('Einstellungen'), findsOneWidget);
+    await wischen(200, 0);
+    expect(find.text('Einstellungen'), findsNothing);
+    expect(find.byType(KontakteSeite), findsOneWidget);
     await aufhoeren(tester, v);
   });
 

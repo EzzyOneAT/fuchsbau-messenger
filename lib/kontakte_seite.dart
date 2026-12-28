@@ -109,8 +109,8 @@ class _KontakteSeiteState extends State<KontakteSeite> {
   void _einstellungen() {
     Navigator.push(
       context,
-      MaterialPageRoute<void>(
-        builder: (_) => EinstellungenSeite(
+      vonRechts(
+        EinstellungenSeite(
           konto: widget.konto,
           verbindung: widget.verbindung,
           onKontoGeaendert: widget.onKontoGeaendert,
@@ -155,10 +155,13 @@ class _KontakteSeiteState extends State<KontakteSeite> {
         icon: const Icon(Icons.person_add),
         label: const Text('Kontakt'),
       ),
-      body: SafeArea(
-        child: ListenableBuilder(
-          listenable: widget.verbindung,
-          builder: (context, _) => _inhalt(widget.verbindung),
+      body: Wischen(
+        nachLinks: _einstellungen,
+        child: SafeArea(
+          child: ListenableBuilder(
+            listenable: widget.verbindung,
+            builder: (context, _) => _inhalt(widget.verbindung),
+          ),
         ),
       ),
     );

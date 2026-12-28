@@ -35,16 +35,14 @@ Future<void> main(List<String> was) async {
   await _extra([]);
 
   final nummer = versionsNummer + 1;
-  final teile = versionsName.split('.').map(int.parse).toList();
-  final name = '${teile[0]}.${teile[1]}.${teile[2] + 1}';
-  stdout.writeln('\nNeue Version: $name');
-  final (:version, text: neues) =
+  final (version: name, text: neues) =
       neuesLesen(File('assets/neues.txt').readAsStringSync()).first;
-  if (version != name || neues.isEmpty) {
+  if (!istNeuer(name, versionsName) || neues.isEmpty) {
     abbrechen('Schreib zuerst ganz oben in assets\\neues.txt, was sich geändert '
-        'hat.\n     Die erste Zeile muss so heißen:  # $name');
+        'hat.\n     In die erste Zeile gehört die neue Version, höher als '
+        '$versionsName. Beispiel:  # 1.0.0');
   }
-  stdout.writeln('\n$neues');
+  stdout.writeln('\nNeue Version: $name\n\n$neues');
 
   // Erst wenn alles geklappt hat, gilt die neue Nummer.
   final alt = {

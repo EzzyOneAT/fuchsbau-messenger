@@ -246,6 +246,187 @@ void main() {
     });
   });
 
+  group('Löschfrist nachträglich ändern', () {
+    /// A ändert die Frist. Gibt die Sendung an B zurück, oder null.
+    Future<Umschlag?> aendern(Szene s, List<String> ids, Frist frist) async =>
+        (await s.postA.fristAendern(s.b.code, [s.b.code], ids.toSet(), frist))
+            .singleOrNull;
+
+    /// A schreibt, B bekommt es, und A weiß das auch.
+    Future<Nachricht> angekommen(Szene s, String text) async {
+      final n = await s.schicken(text);
+      await s.postA.rueckmeldung(n.id, Stand.zugestellt);
+      return n;
+    }
+
+    test('Kürzer: gilt ab jetzt, auf beiden Seiten, nur für die markierten',
+        () async {
+      final s = await Szene.neu();
+      final eins = await angekommen(s, 'VERGESSEN');
+      await angekommen(s, 'bleibt');
+      s.vor(const Duration(hours: 3));
+      final u = (await aendern(s, [eins.id], Frist.stunde1))!;
+      expect((await s.anB(u)).$1, Eingang.frist);
+      // Auch nach einem Neustart.
+      s.postA = Postfach(s.a.krypto, uhr: () => s.jetzt);
+      s.postB = Postfach(s.b.krypto, uhr: () => s.jetzt);
+      s.vor(const Duration(minutes: 59));
+      expect([s.beiA.length, s.beiB.length], [2, 2]);
+      s.vor(const Duration(minutes: 1));
+      expect(s.beiA, ['bleibt']);
+      expect(s.beiB, ['bleibt']);
+      await s.postA.aufraeumen();
+      await s.postB.aufraeumen();
+      expect(s.imTresor('VERGESSEN'), isFalse);
+      bericht.zeile('OK  Frist nachträglich gekürzt: auf beiden Geräten weg');
+    });
+
+    test('Länger: nur Zugestelltes, und nie über 24 Stunden hinaus', () async {
+      final s = await Szene.neu();
+      await s.postA.fristSetzen(s.b.code, Frist.stunde1);
+      final n = await s.schicken('kurz');
+      Nachricht beiA() => s.postA.chat(s.b.code).single;
+      expect(s.postA.fristPasst(beiA(), Frist.stunden8), isFalse);
+      expect(await aendern(s, [n.id], Frist.stunden8), isNull);
+      await s.postA.rueckmeldung(n.id, Stand.zugestellt);
+      expect(s.postA.fristPasst(beiA(), Frist.stunden8), isTrue);
+      s.vor(const Duration(minutes: 30));
+      await s.anB((await aendern(s, [n.id], Frist.stunden12))!);
+      s.vor(const Duration(hours: 11));
+      expect(s.beiB, ['kurz']);
+      await s.anB((await aendern(s, [n.id], Frist.stunden24))!);
+      expect(beiA().ablauf, beiA().zeit.add(const Duration(hours: 24)));
+      expect(s.postA.fristPasst(beiA(), Frist.stunden24), isFalse);
+      s.vor(const Duration(hours: 12, minutes: 29));
+      expect([s.beiA, s.beiB], [['kurz'], ['kurz']]);
+      s.vor(const Duration(minutes: 1));
+      expect([s.beiA, s.beiB], [isEmpty, isEmpty]);
+      bericht.zeile('OK  Frist verlängert: höchstens 24 Stunden ab dem Absenden');
+    });
+
+    test('Noch nicht verschickt: Auch die wartende Sendung läuft früher ab',
+        () async {
+      final s = await Szene.neu();
+      final u = await s.postA.anKontakt(s.b.code, 'wartet');
+      final frist = (await aendern(s, [u.id], Frist.stunde1))!;
+      s.vor(const Duration(hours: 2));
+      // Kommt sie doch noch an, verschwindet sie sofort wieder.
+      await s.anB(u);
+      expect(s.beiB, ['wartet']);
+      await s.anB(frist);
+      expect(s.beiB, isEmpty);
+      expect(s.b.tresor.namen('chat/'), isEmpty);
+      expect([for (final u in s.postA.ausgang) u.id], [frist.id]);
+      expect([for (final u in Postfach(s.a.krypto, uhr: () => s.jetzt).ausgang) u.id],
+          [frist.id]);
+    });
+
+    test('Der Server soll nur kürzen, was noch bei ihm liegt', () async {
+      final s = await Szene.neu();
+      final n = await angekommen(s, 'da');
+      final u = await s.postA.anKontakt(s.b.code, 'liegt');
+      await s.postA.rueckmeldung(u.id, Stand.angenommen);
+      await aendern(s, [n.id, u.id], Frist.stunden4);
+      expect(s.postA.kuerzungen(s.b.code, {n.id, u.id}), [
+        {'typ': 'kuerzen', 'id': u.id, 'frist': 4 * 3600 + 1},
+      ]);
+    });
+
+    test('„Nach dem Lesen“: ungelesen wartet sie, gelesen ist sie gleich weg',
+        () async {
+      final s = await Szene.neu();
+      final alt = await angekommen(s, 'schon gelesen');
+      final neu = await angekommen(s, 'ungelesen');
+      await s.postB.gesehen(s.a.code, {alt.id});
+      await s.anB((await aendern(s, [alt.id, neu.id], Frist.nachLesen))!);
+      final bestaetigung = await s.postB.nochmalGesehen(s.a.code);
+      expect(s.postB.ungelesen(s.a.code), 1);
+      await s.anA(bestaetigung.single);
+      expect(s.beiA, ['ungelesen']);
+      expect(await s.postB.nochmalGesehen(s.a.code), isEmpty);
+      s.vor(Frist.nachlesezeit);
+      expect(s.beiB, ['ungelesen']);
+
+      // Und zurück: Jetzt gilt wieder eine Uhrzeit.
+      await s.anB((await aendern(s, [neu.id], Frist.stunden8))!);
+      expect(await s.postB.gesehen(s.a.code, {neu.id}), isEmpty);
+      s.vor(const Duration(hours: 7));
+      expect(s.beiB, ['ungelesen']);
+    });
+
+    test('Läuft der Countdown schon, hält ihn niemand mehr auf', () async {
+      final s = await Szene.neu();
+      await s.postA.fristSetzen(s.b.code, Frist.nachLesen);
+      final n = await angekommen(s, 'psst');
+      await s.postB.gesehen(s.a.code, {n.id});
+      await s.anB((await aendern(s, [n.id], Frist.stunden12))!);
+      s.vor(Frist.nachlesezeit);
+      expect(s.beiB, isEmpty);
+    });
+
+    test('Ein Bild bleibt „einmal ansehen“, und Hochladendes wartet', () async {
+      final s = await Szene.neu();
+      final bild = grossesBild(Tresor.zufall(1000));
+      final u =
+          (await s.postA.bildSchreiben(s.b.code, [s.b.code], '', bild)).single;
+      expect(await aendern(s, [u.id], Frist.stunde1), isNull);
+      await s.anB(u);
+      await s.postA.rueckmeldung(u.id, Stand.zugestellt);
+      await s.anB((await aendern(s, [u.id], Frist.stunde1))!);
+      expect(s.postB.chat(s.a.code).single.nachLesen, isTrue);
+      s.vor(const Duration(hours: 1));
+      expect(s.beiB, isEmpty);
+      await s.postA.aufraeumen();
+      expect(s.postA.dateien.datei(s.b.code, u.id).existsSync(), isFalse);
+    });
+
+    test('Fälschungen: fremde Nachrichten, Unsinn und 10 Jahre', () async {
+      final s = await Szene.neu();
+      final n = await angekommen(s, 'von A');
+      final antwort = await s.postB.anKontakt(s.a.code, 'von B');
+      await s.anA(antwort);
+      Future<(Eingang, Nachricht?, String)> roh(
+        Geraet von,
+        Object? fristen,
+      ) async {
+        late (int, Uint8List) g;
+        final an = von == s.a ? s.b : s.a;
+        await von.krypto.verschluesseln(
+          [an.code],
+          {'art': 'frist', 'fristen': fristen, 'nachLesen': false},
+          speichern: (_, art, bytes) => g = (art, bytes),
+        );
+        return (von == s.a ? s.postB : s.postA).vonKontakt(von.code, g.$1, g.$2);
+      }
+
+      // B will die Nachricht von A auf dessen Gerät löschen.
+      await roh(s.b, {n.id: 1, 'gibt-es-nicht': 1, '../x': 1});
+      s.vor(const Duration(minutes: 1));
+      expect(s.beiA, ['von A', 'von B']);
+      // A will die Antwort löschen, die B selbst geschrieben hat.
+      await roh(s.a, {antwort.id: 1});
+      expect(s.beiB, ['von A', 'von B']);
+      for (final falsch in [
+        null,
+        'x',
+        [n.id],
+        {n.id: 'x'},
+        {n.id: null},
+        {n.id: 1.5},
+      ]) {
+        await expectLater(roh(s.a, falsch), throwsA(isA<KryptoFehler>()));
+      }
+      expect(s.beiB, ['von A', 'von B']);
+      await roh(s.a, {n.id: 315360000});
+      s.vor(const Duration(hours: 24));
+      expect(s.beiB, isEmpty);
+      // Abgelaufenes wird nicht wieder lebendig.
+      await roh(s.a, {n.id: 86400});
+      expect(s.beiB, isEmpty);
+      bericht.zeile('OK  Nur der Absender ändert die Frist, nie über 24 Stunden');
+    });
+  });
+
   group('Bilder', () {
     test('Löschen sich nach der Frist, samt Datei', () async {
       final s = await Szene.neu();

@@ -156,6 +156,7 @@ class Nachricht {
 
   Nachricht mit({
     DateTime? ablauf,
+    bool? nachLesen,
     bool? gesehen,
     Stand? stand,
     Anhang? anhang,
@@ -168,7 +169,7 @@ class Nachricht {
         text: text,
         zeit: zeit,
         ablauf: ablauf ?? this.ablauf,
-        nachLesen: nachLesen,
+        nachLesen: nachLesen ?? this.nachLesen,
         gesehen: gesehen ?? this.gesehen,
         stand: stand ?? this.stand,
         istHinweis: istHinweis,
@@ -176,6 +177,12 @@ class Nachricht {
         von: von,
         empfaenger: empfaenger ?? this.empfaenger,
       );
+
+  /// Unter welchen Nummern sie beim Server liegt und wie weit jede ist. In
+  /// einer Gruppe bekommt jeder Empfänger seine eigene.
+  Map<String, Stand> get sendungen =>
+      empfaenger?.map((code, stand) => MapEntry('$id.$code', stand)) ??
+      {id: stand};
 
   /// Der neue Stand bei einem Empfänger. In einer Gruppe zeigen wir den Stand
   /// dessen, bei dem sie am wenigsten weit ist. Abgelehnt heißt dort meistens

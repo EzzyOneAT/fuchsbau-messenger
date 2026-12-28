@@ -759,6 +759,20 @@ def nachricht_erhalten(ich, paket):
         senden(zeilen[0][0], {"typ": "zugestellt", "id": zeilen[0][1]})
 
 
+def nachricht_kuerzen(ich, paket):
+    """Der Absender will, dass etwas frueher verschwindet. Laenger geht nie."""
+    nummer, frist = text_holen(paket, "id"), zahl_holen(paket, "frist")
+    if frist is None or zu_oft(("kuerzen", ich), MAX_NACHRICHTEN):
+        return
+    ablauf = time.time() + frist
+    with db:
+        db.execute("UPDATE briefe SET ablauf = MIN(ablauf, ?) WHERE von=? AND id=?",
+                   (ablauf, ich, nummer))
+        # In einer Gruppe heisst der Brief "Nachricht.Empfaenger".
+        db.execute("UPDATE anhaenge SET ablauf = MIN(ablauf, ?) WHERE von=? AND id=?",
+                   (ablauf, ich, nummer.split(".")[0]))
+
+
 def briefkasten_leeren(code):
     """Nach dem Anmelden: Was wartet auf mich, was von mir ist noch da?"""
     abgelaufene_loeschen()
@@ -987,6 +1001,7 @@ AKTIONEN = {
     "buendel": buendel_geben,
     "nachricht": nachricht_annehmen,
     "erhalten": nachricht_erhalten,
+    "kuerzen": nachricht_kuerzen,
     "datei_neu": datei_anlegen,
     "datei_stueck": datei_stueck,
     "datei_holen": datei_holen,

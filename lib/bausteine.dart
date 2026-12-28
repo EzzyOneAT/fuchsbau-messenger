@@ -39,6 +39,45 @@ Future<bool> nachfragen(
   return antwort ?? false;
 }
 
+/// Merkt, wenn jemand auf der Seite nach links oder rechts wischt.
+class Wischen extends StatelessWidget {
+  final VoidCallback? nachLinks;
+  final VoidCallback? nachRechts;
+  final Widget child;
+
+  const Wischen({
+    super.key,
+    this.nachLinks,
+    this.nachRechts,
+    required this.child,
+  });
+
+  static const _tempo = 250; // in Bildpunkten pro Sekunde
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onHorizontalDragEnd: (ende) {
+          final tempo = ende.primaryVelocity ?? 0;
+          if (tempo < -_tempo) nachLinks?.call();
+          if (tempo > _tempo) nachRechts?.call();
+        },
+        child: child,
+      );
+}
+
+/// Eine Seite, die von rechts hereinkommt, passend zum Wischen.
+Route<void> vonRechts(Widget seite) => PageRouteBuilder(
+      pageBuilder: (_, _, _) => seite,
+      transitionsBuilder: (_, bewegung, _, kind) => SlideTransition(
+        position: bewegung.drive(
+          Tween(begin: const Offset(1, 0), end: Offset.zero)
+              .chain(CurveTween(curve: Curves.easeOutCubic)),
+        ),
+        child: kind,
+      ),
+    );
+
 /// Rundes Bild oder der erste Buchstabe. Mit farbigem Punkt, wenn jemand online ist.
 /// Bei Gruppen steht statt des Buchstabens ein Symbol.
 class Profilbild extends StatelessWidget {

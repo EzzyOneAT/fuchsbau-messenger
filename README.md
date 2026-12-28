@@ -142,6 +142,11 @@ muss den Empfängern auch den Quellcode zu genau dieser Version anbieten.
   verschlüsselt mitgeschickt und gilt auf beiden Geräten ab dem Absenden.
 - Nach dem Lesen: weg, sobald man den Chat verlässt, spätestens nach 1 Minute.
   Liest sie niemand, nach 24 Stunden.
+- Frist vergessen: eigene Nachrichten im Chat lange drücken (am PC Rechtsklick),
+  dann oben auf die Uhr. Die neue Frist zählt ab jetzt, endet aber spätestens 24
+  Stunden nach dem Absenden. Sie reist verschlüsselt zu allen Empfängern. Was
+  noch nicht zugestellt ist, lässt sich nur verkürzen, und der Server löscht es
+  dann auch früher. Versionen vor 0.11.0 behalten die alte Frist.
 - Der Empfänger kürzt jede Frist auf höchstens 24 Stunden.
 - Der Server hebt Geheimtext nur auf, bis er abgeholt ist.
 

@@ -411,6 +411,45 @@ void main() {
     expect(b.chatMit(a), ['eins', 'zwei']);
   });
 
+  test('Löschfrist nachträglich: am anderen Gerät und am Server', () async {
+    final (a, b) = await zweiFreunde();
+    await a.verbindung.nachrichtSenden(b.code, 'eins');
+    await warte(() =>
+        a.verbindung.chat(b.code).singleOrNull?.stand == Stand.zugestellt);
+    Duration rest(Handy h, Handy mit) =>
+        h.verbindung.rest(h.verbindung.chat(mit.code).last);
+    final eins = a.verbindung.chat(b.code).single.id;
+    expect(await a.verbindung.fristAendern(b.code, {eins}, Frist.stunde1), isNull);
+    expect(rest(a, b), lessThanOrEqualTo(const Duration(hours: 1)));
+    await warte(() => rest(b, a) <= const Duration(hours: 1));
+    expect(spion.mitschnitt.toString(), isNot(contains('"typ":"kuerzen"')));
+
+    // Ist er offline, liegt sie noch am Server. Der löscht sie dann früher.
+    b.verbindung.stoppen();
+    await warte(() => !a.verbindung.kontakte.single.online);
+    await a.verbindung.nachrichtSenden(b.code, 'zwei');
+    await warte(() => a.verbindung.chat(b.code).last.stand == Stand.angenommen);
+    final zwei = a.verbindung.chat(b.code).last.id;
+    expect(await a.verbindung.fristAendern(b.code, {zwei}, Frist.stunde1), isNull);
+    final kuerzen = RegExp(r'APP    (.*"typ":"kuerzen".*)');
+    await warte(() => kuerzen.hasMatch(spion.mitschnitt.toString()));
+    final paket = kuerzen.firstMatch(spion.mitschnitt.toString())![1]!;
+    expect(jsonDecode(paket), containsPair('id', zwei));
+    b.verbindung.starten(b.konto, b.krypto);
+    await warte(() =>
+        b.chatMit(a).length == 2 && rest(b, a) <= const Duration(hours: 1));
+
+    // Schon gelesen, dann „nach dem Lesen“: auf beiden Geräten weg.
+    b.verbindung.chatGeoeffnet(a.code);
+    b.verbindung.angezeigt(a.code, eins);
+    await warte(() => b.verbindung.ungelesen(a.code) == 1);
+    expect(await a.verbindung.fristAendern(b.code, {eins}, Frist.nachLesen), isNull);
+    await warte(() => a.chatMit(b).length == 1);
+    await b.verbindung.chatGeschlossen();
+    expect(b.chatMit(a), ['zwei']);
+    bericht.zeile('OK  Löschfrist nachträglich geändert, auch am Server');
+  });
+
   test('Bestätigung geht verloren: Nachricht kommt trotzdem nur einmal', () async {
     final (a, b) = await zweiFreunde();
     spion.zumServer = (p) => !p.contains('"erhalten"');

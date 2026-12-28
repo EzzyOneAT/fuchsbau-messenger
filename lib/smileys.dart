@@ -8,6 +8,8 @@ class Smileys {
     ...['fuchs', 'fuchs_cool', 'fuchs_liebe', 'fuchs_zwinker', 'fuchs_wein'],
     ...['fuchs_wut', 'fuchs_schreck', 'fuchs_schlaf', 'starr', 'lach', 'zwinker'],
     ...['cool', 'denk', 'kotz', 'tot', 'teufel', 'clown', 'geist', 'axolotl'],
+    ...['axolotl_froh', 'axolotl_lach', 'axolotl_liebe', 'axolotl_wein'],
+    ...['axolotl_cool', 'axolotl_schreck', 'axolotl_schlaf', 'axolotl_party'],
     ...['taube_cool', 'taube_doof', 'revolver', 'messer', 'messer_blut', 'bombe'],
     ...['totenkopf', 'herz', 'feuer', 'bier', 'himbeere', 'aubergine', 'banane'],
     ...['gurke', 'karotte', 'spargel', 'wurst', 'kaktus', 'pilz', 'rakete'],

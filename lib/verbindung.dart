@@ -547,6 +547,8 @@ class Verbindung extends ChangeNotifier {
           await pflege.abgleichen();
         case Eingang.gruppenBitte:
           pflege.gebeten(von, chat);
+        case Eingang.frist:
+          _abschicken(await postfach.nochmalGesehen(chat));
         case Eingang.profilbild || Eingang.status:
           // Damit er weiß, dass er es nicht noch einmal schicken muss.
           final was = eingang == Eingang.status
@@ -755,6 +757,18 @@ class Verbindung extends ChangeNotifier {
     await _postfach?.fristSetzen(code, frist);
     notifyListeners();
   }
+
+  bool fristPasst(Nachricht n, Frist frist) =>
+      _postfach?.fristPasst(n, frist) ?? false;
+
+  /// Ändert die Löschfrist von Nachrichten, die ich schon geschickt habe. Gibt
+  /// null zurück, wenn es geklappt hat, sonst einen Fehlertext.
+  Future<String?> fristAendern(String chat, Set<String> ids, Frist frist) =>
+      _verschicken(chat, (postfach, an) async {
+        final umschlaege = await postfach.fristAendern(chat, an, ids, frist);
+        if (verbunden) postfach.kuerzungen(chat, ids).forEach(_senden);
+        return umschlaege;
+      });
 
   Kontakt? kontakt(String code) {
     for (final k in kontakte) {

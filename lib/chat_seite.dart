@@ -42,6 +42,7 @@ class _ChatSeiteState extends State<ChatSeite> {
   bool _waehlt = false; // Bildauswahl oder Kamera sind offen.
   bool _nimmtAuf = false;
   bool _smileys = false; // Die Auswahl ist offen.
+  final _markiert = <String>{}; // Nummern eigener Nachrichten
 
   @override
   void initState() {
@@ -169,6 +170,56 @@ class _ChatSeiteState extends State<ChatSeite> {
     return ton;
   }
 
+  void _markieren(Nachricht n) {
+    _fokus.unfocus(); // Sonst springt danach die Tastatur wieder auf.
+    setState(() {
+      if (!_markiert.remove(n.id)) _markiert.add(n.id);
+    });
+  }
+
+  Future<void> _fristAendern(List<Nachricht> markiert) async {
+    final frist = await showModalBottomSheet<Frist>(
+      context: context,
+      isScrollControlled: true, // Sonst fehlt in kleinen Fenstern der Rest.
+      useSafeArea: true,
+      builder: (blatt) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            const ListTile(
+              title: Text(
+                'Wann löschen?',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+              subtitle: Text(
+                'Die Zeit läuft ab jetzt, auf allen Geräten. Später als '
+                '24 Stunden nach dem Absenden geht nie.',
+              ),
+            ),
+            for (final f in Frist.values)
+              ListTile(
+                enabled: markiert.any((n) => widget.verbindung.fristPasst(n, f)),
+                title: Text(
+                  f == Frist.stunden24
+                      ? '24 Stunden nach dem Absenden'
+                      : 'Nach ${f.text}',
+                ),
+                onTap: () => Navigator.pop(blatt, f),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (frist == null || !mounted) return;
+    setState(_markiert.clear);
+    final fehler = await widget.verbindung.fristAendern(
+      widget.partner,
+      {for (final n in markiert) n.id},
+      frist,
+    );
+    _meldung(fehler ?? 'Löschfrist geändert.');
+  }
+
   void _bildOeffnen(Nachricht nachricht) {
     Navigator.push(
       context,
@@ -245,14 +296,22 @@ class _ChatSeiteState extends State<ChatSeite> {
         final status = widget.verbindung.statusVon(widget.partner);
         final farbe = online ? Farben.fuer(status.lage) : null;
         final name = _name;
+        final nachrichten = widget.verbindung.chat(widget.partner);
+        // Was sich inzwischen gelöscht hat, ist nicht mehr markiert.
+        final markiert =
+            nachrichten.where((n) => _markiert.contains(n.id)).toList();
         return PopScope(
-          // „Zurück“ schließt zuerst die Auswahl, wie sonst die Tastatur.
-          canPop: !(_smileys && _mitTastatur),
+          // „Zurück“ beendet zuerst das Markieren und schließt die Smileys, wie
+          // sonst die Tastatur.
+          canPop: markiert.isEmpty && !(_smileys && _mitTastatur),
           onPopInvokedWithResult: (weg, _) {
-            if (!weg) setState(() => _smileys = false);
+            if (weg) return;
+            setState(
+              () => markiert.isEmpty ? _smileys = false : _markiert.clear(),
+            );
           },
           child: Scaffold(
-            appBar: AppBar(
+            appBar: markiert.isNotEmpty ? _markiertLeiste(markiert) : AppBar(
               titleSpacing: 0,
               title: Row(
                 children: [
@@ -327,8 +386,7 @@ class _ChatSeiteState extends State<ChatSeite> {
               child: Column(
                 children: [
                   Expanded(
-                    child:
-                        _liste(widget.verbindung.chat(widget.partner), obenauf),
+                    child: _liste(nachrichten, obenauf, markiert.isNotEmpty),
                   ),
                   _fristWahl(),
                   if (_nimmtAuf)
@@ -351,6 +409,23 @@ class _ChatSeiteState extends State<ChatSeite> {
       },
     );
   }
+
+  AppBar _markiertLeiste(List<Nachricht> markiert) => AppBar(
+        leading: IconButton(
+          onPressed: () => setState(_markiert.clear),
+          icon: const Icon(Icons.close),
+          tooltip: 'Nichts markieren',
+        ),
+        title: Text('${markiert.length} markiert'),
+        actions: [
+          IconButton(
+            onPressed: () => _fristAendern(markiert),
+            icon: const Icon(Icons.timer_outlined),
+            color: Farben.fuchs,
+            tooltip: 'Löschfrist der markierten ändern',
+          ),
+        ],
+      );
 
   /// Wer mitliest: nur die, die der Einladung zugestimmt haben.
   String _gruppenText(Gruppe gruppe) {
@@ -376,7 +451,7 @@ class _ChatSeiteState extends State<ChatSeite> {
         : 'offline, bekommt Nachrichten später';
   }
 
-  Widget _liste(List<Nachricht> nachrichten, bool obenauf) {
+  Widget _liste(List<Nachricht> nachrichten, bool obenauf, bool markieren) {
     if (nachrichten.isEmpty) return _leer();
     return ListView.builder(
       // reverse: Die Liste beginnt unten, die neueste Nachricht ist
@@ -400,9 +475,31 @@ class _ChatSeiteState extends State<ChatSeite> {
                   (nachricht.nachLesen && nachricht.anhang != null)
               ? null
               : () => widget.verbindung.angezeigt(widget.partner, nachricht.id),
-          child: _blase(nachricht),
+          child: _markierbar(nachricht, markieren),
         );
       },
+    );
+  }
+
+  /// Lange drücken (oder Rechtsklick) markiert eine eigene Nachricht. Solange
+  /// etwas markiert ist, öffnet Antippen keine Bilder und Videos.
+  Widget _markierbar(Nachricht n, bool markieren) {
+    final blase = AbsorbPointer(absorbing: markieren, child: _blase(n));
+    if (!n.eigene) return blase;
+    final markiert = _markiert.contains(n.id);
+    return Semantics(
+      selected: markiert,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: markieren ? () => _markieren(n) : null,
+        onLongPress: () => _markieren(n),
+        onSecondaryTap: () => _markieren(n),
+        child: DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: BoxDecoration(color: markiert ? Colors.white24 : null),
+          child: blase,
+        ),
+      ),
     );
   }
 

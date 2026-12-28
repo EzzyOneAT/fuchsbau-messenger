@@ -326,6 +326,8 @@ void _tests() {
     'chat_leer': (v) => ChatSeite(verbindung: v, partner: ben),
     'chat_gruppe': (v) => ChatSeite(verbindung: v, partner: bau),
     'smileys': (v) => ChatSeite(verbindung: v, partner: anna),
+    'markiert': (v) => ChatSeite(verbindung: v, partner: anna),
+    'frist': (v) => ChatSeite(verbindung: v, partner: anna),
     'gruppe': (v) => GruppeSeite(verbindung: v, id: bau),
     'gruppe_neu': (v) => GruppeBearbeitenSeite(verbindung: v),
     'chat_ton': (v) => ChatSeite(verbindung: v, partner: anna),
@@ -426,6 +428,16 @@ void _tests() {
         if (name == 'smileys') {
           await tester.pump();
           await tester.tap(find.byTooltip('Smileys'));
+          await tester.pump();
+        }
+        if (name == 'markiert' || name == 'frist') {
+          await tester.pump();
+          await tester.longPress(find.textContaining('verschwindet nach dem',
+              findRichText: true));
+          await tester.pump();
+        }
+        if (name == 'frist') {
+          await tester.tap(find.byTooltip('Löschfrist der markierten ändern'));
           await tester.pump();
         }
         if (name == 'sichern_passwort') {
