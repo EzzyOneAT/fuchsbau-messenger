@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fuchsbau_messenger/bausteine.dart';
 import 'package:fuchsbau_messenger/bild_saeubern.dart';
 import 'package:fuchsbau_messenger/bild_seite.dart';
 import 'package:fuchsbau_messenger/blockierte_seite.dart';
@@ -14,6 +15,7 @@ import 'package:fuchsbau_messenger/code.dart';
 import 'package:fuchsbau_messenger/dateien.dart';
 import 'package:fuchsbau_messenger/einstellungen_seite.dart';
 import 'package:fuchsbau_messenger/frist.dart';
+import 'package:fuchsbau_messenger/gruppe.dart';
 import 'package:fuchsbau_messenger/krypto/krypto.dart';
 import 'package:fuchsbau_messenger/krypto/tresor.dart';
 import 'package:fuchsbau_messenger/kontakte_seite.dart';
@@ -22,6 +24,7 @@ import 'package:fuchsbau_messenger/modelle.dart';
 import 'package:fuchsbau_messenger/nachricht.dart';
 import 'package:fuchsbau_messenger/neues.dart';
 import 'package:fuchsbau_messenger/profil_seite.dart';
+import 'package:fuchsbau_messenger/profilbilder.dart';
 import 'package:fuchsbau_messenger/scanner.dart';
 import 'package:fuchsbau_messenger/sicherung.dart';
 import 'package:fuchsbau_messenger/sicherung_seite.dart';
@@ -497,6 +500,79 @@ void _tests() {
     await warten(tester);
     expect(v.geaendert, ['nachricht-1 stunde1']);
     expect(find.text('Löschfrist geändert.'), findsOneWidget);
+    await aufhoeren(tester, v);
+  });
+
+  testWidgets('Profil klappt auf, wenn man auf den Namen tippt', (tester) async {
+    const fremder = 'FUX-3N5C-VWB2-P733-UX88';
+    const id = 'Gruppe_AAAA-0001';
+    final krypto = (await tester.runAsync(() => Krypto.neu(Tresor.imSpeicher())))!;
+    final bild = Profilbilder.packen(
+        Uint8List(160 * 160 * 4).buffer, 160, 160);
+    await tester.runAsync(() => krypto.tresor.transaktion(() async {
+          final jetzt = DateTime.now().toUtc();
+          void schreiben(String name, Object json) => krypto.tresor
+              .schreiben(name, utf8.encode(jsonEncode(json)));
+          krypto.tresor.schreiben('profilbild/$partner', bild);
+          schreiben('gruppe/$id', Gruppe(
+            id: id,
+            name: 'Runde',
+            chef: partner,
+            nr: 1,
+            beigetreten: true,
+            mitglieder: [
+              const Mitglied(partner, 'Anna', Dabei.ja),
+              Mitglied(krypto.code, 'Test', Dabei.ja),
+              const Mitglied(fremder, 'Ben', Dabei.ja),
+            ],
+          ).zuJson());
+          schreiben('chat/$id/nachricht-1', Nachricht(
+            id: 'nachricht-1',
+            nr: 1,
+            eigene: false,
+            text: 'Hallo',
+            zeit: jetzt,
+            ablauf: jetzt.add(Frist.laengste),
+            von: fremder,
+          ).zuJson());
+        }));
+    final v = Verbindung()..starten(testKonto(krypto), krypto);
+    v.kontakte = const [
+      Kontakt(code: partner, name: 'Anna', online: true, geprueft: true),
+    ];
+    final gross = find.byWidgetPredicate((w) => w is Profilbild && w.groesse > 200);
+    Future<void> oeffnen(String chat) => tester.pumpWidget(MaterialApp(
+          home: ChatSeite(key: ValueKey(chat), verbindung: v, partner: chat),
+        ));
+
+    await oeffnen(partner);
+    await tester.tap(find.text('Anna'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Profilbild>(gross).bild, bild);
+    expect(find.text(partner), findsOneWidget);
+    expect(find.text('Kontaktanfrage senden'), findsNothing);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(gross, findsNothing);
+
+    // In einer Gruppe: Von Fremden gibt es kein Bild, aber eine Anfrage.
+    await oeffnen(id);
+    await tester.tap(find.text('~Ben'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Profilbild>(gross).bild, isNull);
+    expect(find.text('Nicht in deinen Kontakten'), findsOneWidget);
+    await tester.tap(find.text('Kontaktanfrage senden'));
+    await tester.pumpAndSettle();
+    expect(gross, findsNothing);
+    expect(find.text('Gerade keine Verbindung zum Server.'), findsOneWidget);
+
+    // Oben steht die Gruppe: Dort geht es zu den Mitgliedern.
+    await tester.tap(find.text('Runde'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Du'));
+    await tester.pumpAndSettle();
+    expect(find.text('Das bist du'), findsOneWidget);
+    expect(find.text('Kontaktanfrage senden'), findsNothing);
     await aufhoeren(tester, v);
   });
 

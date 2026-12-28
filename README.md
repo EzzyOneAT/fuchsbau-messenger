@@ -162,6 +162,8 @@ aber verschlüsselt.
   verschlüsselt an jeden Kontakt geschickt. Am Server liegt es nie.
 - Es löscht sich nicht nach 24 Stunden, sondern bleibt bei den Kontakten, bis
   man es ändert oder entfernt, oder bis der Kontakt entfernt wird.
+- In groß sieht man es, wenn man im Chat oben auf den Namen tippt, in Gruppen auf
+  den Namen über einer Nachricht oder in der Mitgliederliste.
 - Nur wen man selbst angefragt oder angenommen hat, bekommt es. In Gruppen
   sehen es nur die eigenen Kontakte.
 

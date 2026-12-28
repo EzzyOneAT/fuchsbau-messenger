@@ -4,6 +4,7 @@ import 'bausteine.dart';
 import 'farben.dart';
 import 'gruppe.dart';
 import 'modelle.dart';
+import 'profil_blatt.dart';
 import 'verbindung.dart';
 
 void _meldung(BuildContext context, String text) =>
@@ -121,10 +122,8 @@ class GruppeSeite extends StatelessWidget {
       Dabei.eingeladen => 'eingeladen',
       Dabei.weg => 'nicht dabei',
     };
-    final fremd = !ich &&
-        verbindung.kontakt(m.code) == null &&
-        !verbindung.gesendet.contains(m.code);
     return ListTile(
+      onTap: () => profilZeigen(context, verbindung, m.code, gruppe: g),
       leading: Profilbild(name: name, bild: verbindung.profilbild(m.code)),
       title: Text(name),
       subtitle: Text('$stand\n${m.code}', style: const TextStyle(color: Farben.leise)),
@@ -132,7 +131,7 @@ class GruppeSeite extends StatelessWidget {
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (fremd)
+          if (verbindung.istFremd(m.code))
             IconButton(
               onPressed: () => _anfragen(context, m.code),
               icon: const Icon(Icons.person_add_outlined),

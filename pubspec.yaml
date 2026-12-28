@@ -1,7 +1,7 @@
 name: fuchsbau_messenger
 description: "Fuchsbau Messenger – eigener Messenger von Fabian"
 publish_to: 'none'
-version: 0.11.0+21
+version: 0.11.2+23
 
 environment:
   sdk: ^3.14.3
@@ -14,7 +14,7 @@ dependencies:
   qr: ^4.0.1 # QR-Codes erzeugen
   # Verschlüsselung: Original-Code von Signal. Absichtlich eine feste
   # Version, damit sich hier nichts unbemerkt ändert.
-  libsignal: 9.1.0
+  libsignal: 9.1.1
   crypto: ^3.0.7 # Fingerabdrücke (SHA-256), FUX-Code
   image: ^4.14.0 # nur, um das eigene Profilbild als JPG zu speichern
   path_provider: ^2.1.0 # Ordner für den Tresor

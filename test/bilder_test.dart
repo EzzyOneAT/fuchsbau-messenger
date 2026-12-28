@@ -326,6 +326,8 @@ void _tests() {
     'chat_leer': (v) => ChatSeite(verbindung: v, partner: ben),
     'chat_gruppe': (v) => ChatSeite(verbindung: v, partner: bau),
     'smileys': (v) => ChatSeite(verbindung: v, partner: anna),
+    'profil_blatt': (v) => ChatSeite(verbindung: v, partner: anna),
+    'profil_blatt_fremd': (v) => ChatSeite(verbindung: v, partner: bau),
     'markiert': (v) => ChatSeite(verbindung: v, partner: anna),
     'frist': (v) => ChatSeite(verbindung: v, partner: anna),
     'gruppe': (v) => GruppeSeite(verbindung: v, id: bau),
@@ -428,6 +430,14 @@ void _tests() {
         if (name == 'smileys') {
           await tester.pump();
           await tester.tap(find.byTooltip('Smileys'));
+          await tester.pump();
+        }
+        if (name.startsWith('profil_blatt')) {
+          await tester.pump();
+          final wer = find.text(name == 'profil_blatt' ? 'Anna' : '~Clara').first;
+          await tester.ensureVisible(wer);
+          await tester.pump();
+          await tester.tap(wer);
           await tester.pump();
         }
         if (name == 'markiert' || name == 'frist') {

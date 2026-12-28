@@ -1,3 +1,12 @@
+# 0.11.2
+Sicherer
+- Die Verschlüsselungs-Bibliothek von Signal ist auf dem neuesten Stand. Sie schließt eine kleine Sicherheitslücke, vor allem für Windows.
+
+# 0.11.1
+Neu
+- Tippe im Chat oben auf den Namen: Dann klappt das Profil auf, mit dem Bild in groß. In Gruppen geht das auch mit dem Namen über einer Nachricht und in der Mitgliederliste.
+- Sechs neue Smileys, die völlig daneben schauen, darunter ein Fuchs und ein Axolotl.
+
 # 0.11.0
 Neu
 - Löschfrist nachträglich ändern: Drück im Chat lange auf deine Nachricht (am PC Rechtsklick), markiere bei Bedarf weitere und tippe oben auf die Uhr. Das klappt nur bei Freunden, die auch schon diese Version haben.

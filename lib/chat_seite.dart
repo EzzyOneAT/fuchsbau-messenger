@@ -14,6 +14,7 @@ import 'gruppe.dart';
 import 'gruppe_seite.dart';
 import 'kontakt_aktionen.dart';
 import 'nachricht.dart';
+import 'profil_blatt.dart';
 import 'sicherheit_seite.dart';
 import 'smiley_auswahl.dart';
 import 'smiley_text.dart';
@@ -268,6 +269,9 @@ class _ChatSeiteState extends State<ChatSeite> {
     );
   }
 
+  void _profil(String code) =>
+      profilZeigen(context, widget.verbindung, code, gruppe: _gruppe);
+
   void _sicherheitOeffnen(String name) {
     Navigator.push(
       context,
@@ -313,40 +317,47 @@ class _ChatSeiteState extends State<ChatSeite> {
           child: Scaffold(
             appBar: markiert.isNotEmpty ? _markiertLeiste(markiert) : AppBar(
               titleSpacing: 0,
-              title: Row(
-                children: [
-                  Profilbild(
-                    name: name,
-                    bild: widget.verbindung.profilbild(widget.partner),
-                    punkt: farbe,
-                    gruppe: gruppe != null,
-                    groesse: 38,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          name,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 17),
-                        ),
-                        Text(
-                          gruppe != null
-                              ? _gruppenText(gruppe)
-                              : _statusText(kontakt != null, geprueft, online, status),
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.normal,
-                            color: farbe ?? Farben.leise,
-                          ),
-                        ),
-                      ],
+              title: InkWell(
+                onTap: gruppe != null
+                    ? _gruppeOeffnen
+                    : kontakt != null
+                        ? () => _profil(widget.partner)
+                        : null,
+                child: Row(
+                  children: [
+                    Profilbild(
+                      name: name,
+                      bild: widget.verbindung.profilbild(widget.partner),
+                      punkt: farbe,
+                      gruppe: gruppe != null,
+                      groesse: 38,
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            name,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 17),
+                          ),
+                          Text(
+                            gruppe != null
+                                ? _gruppenText(gruppe)
+                                : _statusText(kontakt != null, geprueft, online, status),
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.normal,
+                              color: farbe ?? Farben.leise,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
               actions: [
                 if (gruppe != null)
@@ -555,12 +566,15 @@ class _ChatSeiteState extends State<ChatSeite> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (nachricht.von case final von?)
-              Text(
-                widget.verbindung.nameIn(_gruppe, von),
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: Farben.fuchs,
+              InkWell(
+                onTap: () => _profil(von),
+                child: Text(
+                  widget.verbindung.nameIn(_gruppe, von),
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: Farben.fuchs,
+                  ),
                 ),
               ),
             ...switch (nachricht.anhang) {

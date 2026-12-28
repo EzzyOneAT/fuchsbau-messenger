@@ -281,10 +281,10 @@ packages:
     dependency: "direct main"
     description:
       name: libsignal
-      sha256: "57f23de3a09bff96254b9225da894a239d20ad26e844a745d79825ad45562a44"
+      sha256: dfaaec0563e73942fda74a18f8c061b75fc38afe68bcebc896ce19de9e99e701
       url: "https://pub.dev"
     source: hosted
-    version: "9.1.0"
+    version: "9.1.1"
   lints:
     dependency: transitive
     description:

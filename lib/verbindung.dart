@@ -903,6 +903,13 @@ class Verbindung extends ChangeNotifier {
   /// Auch true, wenn er blockiert ist.
   bool istKontakt(String code) => _alleKontakte.contains(code);
 
+  /// Jemand aus einer Gruppe, dem ich eine Kontaktanfrage schicken könnte.
+  bool istFremd(String code) =>
+      !binIch(code) &&
+      kontakt(code) == null &&
+      !istKontakt(code) &&
+      !gesendet.contains(code);
+
   /// Gilt sofort, auch ohne Verbindung. Der Server erfährt es dann später.
   Future<void> blockieren(String code, String name) async {
     await _blockliste?.eintragen(code, name);
