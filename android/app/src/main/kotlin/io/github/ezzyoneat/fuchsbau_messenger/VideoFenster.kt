@@ -3,20 +3,33 @@ package io.github.ezzyoneat.fuchsbau_messenger
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Bitmap
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.WebViewRenderProcess
+import android.webkit.WebViewRenderProcessClient
+import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 
@@ -25,13 +38,17 @@ import io.flutter.plugin.common.MethodChannel
  *
  * Laeuft in einem EIGENEN Prozess (siehe Manifest). Selbst wenn eine Webseite
  * dort etwas anstellt, liegen Schluessel und Chats nicht in ihrem Speicher.
+ *
+ * Haengt oder stirbt der Player, bleibt der Knopf zum Schliessen bedienbar.
  */
 class VideoFenster : Activity() {
     private lateinit var flaeche: FrameLayout
-    private lateinit var web: WebView
+    private lateinit var warten: ProgressBar
+    private var web: WebView? = null
     private var vollbild: View? = null
+    private var haenger = 0
+    private val uhr = Handler(Looper.getMainLooper())
 
-    @SuppressLint("SetJavaScriptEnabled") // Ohne geht kein Player.
     override fun onCreate(savedInstanceState: Bundle?) {
         window.addFlags(
             WindowManager.LayoutParams.FLAG_SECURE or
@@ -40,10 +57,37 @@ class VideoFenster : Activity() {
         super.onCreate(savedInstanceState)
         val seite = intent.getStringExtra(SEITE) ?: return finish()
 
+        warten = ProgressBar(this)
+        flaeche = FrameLayout(this).apply {
+            addView(warten, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
+            addView(
+                Button(this@VideoFenster).apply {
+                    text = "✕"
+                    textSize = 20f
+                    contentDescription = "Schließen"
+                    setTextColor(WEISS)
+                    setBackgroundColor(0x66000000)
+                    setOnClickListener { finish() }
+                },
+                FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP or Gravity.START)
+                    .apply { setMargins(dp(12), dp(36), 0, 0) },
+            )
+        }
+        setContentView(flaeche)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.insetsController?.hide(WindowInsets.Type.systemBars())
+        }
+        uhr.postDelayed({ scheitern("Das Video lädt nicht. Hast du Internet?") }, GEDULD)
+        laden(seite)
+    }
+
+    @SuppressLint("SetJavaScriptEnabled") // Ohne geht kein Player.
+    private fun laden(seite: String) {
         CookieManager.getInstance().setAcceptCookie(false)
-        web = WebView(this)
-        web.setBackgroundColor(0xFF000000.toInt())
-        web.settings.apply {
+        val neu = WebView(this)
+        web = neu
+        neu.setBackgroundColor(0)
+        neu.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
             mediaPlaybackRequiresUserGesture = false
@@ -51,20 +95,40 @@ class VideoFenster : Activity() {
             allowContentAccess = false
             cacheMode = WebSettings.LOAD_NO_CACHE
         }
-        web.webViewClient = object : WebViewClient() {
-            // Links aus dem Player heraus fuehren nirgendwohin.
+        neu.webViewClient = object : WebViewClient() {
+            // Links aus dem Player heraus fuehren nirgendwohin. TikTok versucht
+            // auch, seine eigene App zu oeffnen ("snssdk...").
             override fun shouldOverrideUrlLoading(view: WebView, anfrage: WebResourceRequest) =
-                anfrage.isForMainFrame
+                anfrage.isForMainFrame || anfrage.url.scheme !in setOf("https", "about", "blob")
+
+            // Erst wenn auch der Player in der Seite geladen ist.
+            override fun onPageFinished(view: WebView, url: String) = geladen()
+
+            override fun onReceivedError(
+                view: WebView,
+                anfrage: WebResourceRequest,
+                fehler: WebResourceError,
+            ) {
+                // Fehlt nur ein Bild oder eine Statistik, laeuft das Video trotzdem.
+                if (seite.contains("\"${anfrage.url}\"")) {
+                    // Nicht sofort: Die WebView ist hier noch mitten in der Arbeit.
+                    uhr.post { scheitern("Das Video lädt nicht. Hast du Internet?") }
+                }
+            }
 
             override fun onRenderProcessGone(view: WebView, was: RenderProcessGoneDetail): Boolean {
-                finish()
+                scheitern("Der Player ist abgestürzt. Vielleicht ist gerade zu wenig Speicher frei.")
                 return true
             }
         }
-        web.webChromeClient = object : WebChromeClient() {
-            override fun onShowCustomView(neu: View, fertig: CustomViewCallback) {
-                vollbild = neu
-                flaeche.addView(neu)
+        neu.webChromeClient = object : WebChromeClient() {
+            // Sonst zeigt Android vor dem Abspielen ein graues Bild.
+            override fun getDefaultVideoPoster(): Bitmap =
+                Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+
+            override fun onShowCustomView(bild: View, fertig: CustomViewCallback) {
+                vollbild = bild
+                flaeche.addView(bild, 1) // unter dem Knopf
             }
 
             override fun onHideCustomView() {
@@ -72,49 +136,119 @@ class VideoFenster : Activity() {
                 vollbild = null
             }
         }
-        flaeche = FrameLayout(this).apply { addView(web) }
-        setContentView(flaeche)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            window.insetsController?.hide(WindowInsets.Type.systemBars())
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            neu.webViewRenderProcessClient = object : WebViewRenderProcessClient() {
+                // Kommt etwa alle 5 Sekunden, solange die Webseite haengt.
+                override fun onRenderProcessUnresponsive(view: WebView, player: WebViewRenderProcess?) {
+                    if (++haenger >= 2) player?.terminate() // dann onRenderProcessGone
+                }
+
+                override fun onRenderProcessResponsive(view: WebView, player: WebViewRenderProcess?) {
+                    haenger = 0
+                }
+            }
         }
+        flaeche.addView(neu, 0, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         // YouTube verlangt, dass sich die App zu erkennen gibt. Die Adresse gibt
         // es nicht wirklich, von dort wird auch nichts geladen.
         val absender = "https://" + packageName.replace('_', '-') + "/"
-        web.loadDataWithBaseURL(absender, seite, "text/html", "utf-8", null)
+        neu.loadDataWithBaseURL(absender, seite, "text/html", "utf-8", null)
     }
+
+    private fun geladen() {
+        uhr.removeCallbacksAndMessages(null)
+        warten.visibility = View.GONE
+    }
+
+    /** Statt eines schwarzen Bildes: sagen, was los ist, und neu versuchen lassen. */
+    private fun scheitern(grund: String) {
+        if (web == null) return // steht schon da
+        geladen()
+        wegwerfen()
+        flaeche.addView(
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(32), 0, dp(32), 0)
+                addView(TextView(context).apply {
+                    text = grund
+                    textSize = 16f
+                    gravity = Gravity.CENTER
+                    setTextColor(WEISS)
+                })
+                addView(
+                    Button(context).apply {
+                        text = "Nochmal"
+                        setOnClickListener { recreate() }
+                    },
+                    LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
+                        .apply { topMargin = dp(16) },
+                )
+            },
+            0,
+            FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.CENTER),
+        )
+    }
+
+    private fun wegwerfen() {
+        val alt = web ?: return
+        web = null
+        flaeche.removeView(vollbild)
+        flaeche.removeView(alt)
+        vollbild = null
+        // Nichts aufheben, was verraet, welche Videos hier liefen.
+        alt.clearCache(true)
+        WebStorage.getInstance().deleteAllData()
+        alt.destroy()
+    }
+
+    private fun dp(zahl: Int) = (zahl * resources.displayMetrics.density).toInt()
 
     override fun onPause() {
         super.onPause()
-        if (::web.isInitialized) web.onPause()
+        web?.onPause()
     }
 
     override fun onResume() {
         super.onResume()
-        if (::web.isInitialized) web.onResume()
+        web?.onResume()
+    }
+
+    // Weggewischt oder Bildschirm aus: Der Player braucht viel Speicher. Bliebe
+    // er liegen, stuende man spaeter vor einem alten, schwarzen Fenster.
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) finish()
     }
 
     override fun onDestroy() {
-        if (::web.isInitialized) {
-            // Nichts aufheben, was verraet, welche Videos hier liefen.
-            web.clearCache(true)
-            WebStorage.getInstance().deleteAllData()
-            flaeche.removeAllViews()
-            web.destroy()
-        }
+        uhr.removeCallbacksAndMessages(null)
+        wegwerfen()
         super.onDestroy()
     }
 
     companion object {
         private const val SEITE = "seite"
+        private const val GEDULD = 20_000L
+        private const val WEISS = 0xFFFFFFFF.toInt()
+
+        // Zweimal schnell getippt: Es soll trotzdem nur EIN Player laufen.
+        private var offen = false
+
+        /** Der Chat ist wieder vorne. */
+        fun geschlossen() {
+            offen = false
+        }
 
         fun anmelden(bote: BinaryMessenger) {
             MethodChannel(bote, "fuchsbau/video").setMethodCallHandler { aufruf, antwort ->
                 if (aufruf.method == "abspielen") {
-                    Melder.fenster?.let {
+                    Melder.fenster?.takeUnless { offen }?.let {
                         it.startActivity(
                             Intent(it, VideoFenster::class.java)
                                 .putExtra(SEITE, aufruf.arguments as String),
                         )
+                        offen = true
                     }
                     antwort.success(null)
                 } else {

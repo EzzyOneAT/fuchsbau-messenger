@@ -390,6 +390,9 @@ halten.
 - Das Video läuft in einem abgeschotteten Fenster: eigener Prozess, keine
   Cookies, kein Verlauf, keine Downloads, und Links aus dem Player heraus sind
   gesperrt.
+- Android: Lädt das Video 20 Sekunden lang nicht, hängt die Webseite oder stürzt
+  sie ab, steht das da, mit „Nochmal“. Verlässt man das Fenster, wird es beendet
+  und gibt seinen Speicher frei.
 - Windows benutzt dafür WebView2 von Microsoft. Ab Windows 11 ist es dabei.
 
 TikTok funktioniert genauso (`tiktok.dart`, `link.dart`). Einen Unterschied gibt es: Der

@@ -1,7 +1,7 @@
 name: fuchsbau_messenger
 description: "Fuchsbau Messenger – eigener Messenger von Fabian"
 publish_to: 'none'
-version: 0.11.5+26
+version: 0.11.6+27
 
 environment:
   sdk: ^3.14.3
