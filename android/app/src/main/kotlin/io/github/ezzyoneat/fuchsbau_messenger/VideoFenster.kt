@@ -4,6 +4,10 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -40,6 +44,8 @@ import io.flutter.plugin.common.MethodChannel
  * dort etwas anstellt, liegen Schluessel und Chats nicht in ihrem Speicher.
  *
  * Haengt oder stirbt der Player, bleibt der Knopf zum Schliessen bedienbar.
+ * Ist das Netz weg, merkt das Fenster es selbst: Mancher Player dreht dann nur
+ * endlos seinen Kreis.
  */
 class VideoFenster : Activity() {
     private lateinit var flaeche: FrameLayout
@@ -48,6 +54,23 @@ class VideoFenster : Activity() {
     private var vollbild: View? = null
     private var haenger = 0
     private val uhr = Handler(Looper.getMainLooper())
+    private val zuLangsam = Runnable { scheitern("Das Video lädt nicht. Hast du Internet?") }
+
+    // Alle Netze ausser VPN: Ein VPN bleibt auch im Flugmodus "verbunden".
+    private val netze = mutableSetOf<Network>()
+    private val ohneNetz = Runnable { scheitern("Kein Internet. Ist der Flugmodus an?") }
+    private val netzWache = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(netz: Network) = runOnUiThread {
+            netze += netz
+            uhr.removeCallbacks(ohneNetz)
+        }
+
+        override fun onLost(netz: Network) = runOnUiThread {
+            netze -= netz
+            // Etwas Zeit, falls das Handy nur von WLAN zu Mobilfunk wechselt.
+            if (netze.isEmpty()) uhr.postDelayed(ohneNetz, WECHSEL)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         window.addFlags(
@@ -77,7 +100,12 @@ class VideoFenster : Activity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             window.insetsController?.hide(WindowInsets.Type.systemBars())
         }
-        uhr.postDelayed({ scheitern("Das Video lädt nicht. Hast du Internet?") }, GEDULD)
+        uhr.postDelayed(zuLangsam, GEDULD)
+        uhr.postDelayed(ohneNetz, SOFORT) // ausser es meldet sich gleich ein Netz
+        getSystemService(ConnectivityManager::class.java).registerNetworkCallback(
+            NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(),
+            netzWache,
+        )
         laden(seite)
     }
 
@@ -112,7 +140,7 @@ class VideoFenster : Activity() {
                 // Fehlt nur ein Bild oder eine Statistik, laeuft das Video trotzdem.
                 if (seite.contains("\"${anfrage.url}\"")) {
                     // Nicht sofort: Die WebView ist hier noch mitten in der Arbeit.
-                    uhr.post { scheitern("Das Video lädt nicht. Hast du Internet?") }
+                    uhr.post(zuLangsam)
                 }
             }
 
@@ -156,7 +184,7 @@ class VideoFenster : Activity() {
     }
 
     private fun geladen() {
-        uhr.removeCallbacksAndMessages(null)
+        uhr.removeCallbacks(zuLangsam)
         warten.visibility = View.GONE
     }
 
@@ -223,13 +251,18 @@ class VideoFenster : Activity() {
 
     override fun onDestroy() {
         uhr.removeCallbacksAndMessages(null)
+        if (::warten.isInitialized) {
+            getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(netzWache)
+        }
         wegwerfen()
         super.onDestroy()
     }
 
     companion object {
         private const val SEITE = "seite"
-        private const val GEDULD = 20_000L
+        private const val GEDULD = 15_000L
+        private const val SOFORT = 1_500L
+        private const val WECHSEL = 8_000L
         private const val WEISS = 0xFFFFFFFF.toInt()
 
         // Zweimal schnell getippt: Es soll trotzdem nur EIN Player laufen.

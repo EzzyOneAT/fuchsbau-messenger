@@ -1,3 +1,9 @@
+# 0.11.7
+Neu
+- Fünf neue Tauben: mit Goldketten, mit Muskeln, gestresst, als Geheimagent und als Brieftaube. Dazu zwei Bierkrüge, die anstoßen, eine Schrotflinte und zwei Gewehre. Freunde mit einer älteren Version sehen dafür ein Wort.
+Besser
+- Videos (Android): Ohne Internet, zum Beispiel im Flugmodus, sagt es dir die App, statt endlos den Ladekreis zu zeigen.
+
 # 0.11.6
 Besser
 - Videos von TikTok und YouTube (Android) bleiben seltener hängen: Wer zweimal schnell tippte, startete zwei Player auf einmal. Lädt ein Video nicht, sagt es dir die App. Oben links gibt es jetzt einen Knopf zum Schließen.

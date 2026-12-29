@@ -12,8 +12,11 @@ class Smileys {
     ...['axolotl_froh', 'axolotl_lach', 'axolotl_liebe', 'axolotl_wein'],
     ...['axolotl_cool', 'axolotl_schreck', 'axolotl_schlaf', 'axolotl_party'],
     ...['axolotl_daneben'],
-    ...['taube_cool', 'taube_doof', 'revolver', 'messer', 'messer_blut', 'bombe'],
-    ...['totenkopf', 'herz', 'feuer', 'bier', 'himbeere', 'aubergine', 'banane'],
+    ...['taube_cool', 'taube_pimp', 'taube_muskel', 'taube_stress'],
+    ...['taube_agent', 'taube_post', 'taube_doof'],
+    ...['revolver', 'schrotflinte', 'm4', 'ak47', 'messer', 'messer_blut'],
+    ...['bombe', 'totenkopf', 'herz', 'feuer', 'bier', 'prost', 'himbeere'],
+    ...['aubergine', 'banane'],
     ...['gurke', 'karotte', 'spargel', 'wurst', 'kaktus', 'pilz', 'rakete'],
     ...['bekifft', 'joint', 'hanfblatt'],
   ];
