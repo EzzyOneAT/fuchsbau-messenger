@@ -102,6 +102,8 @@ bool FlutterWindow::OnCreate() {
   });
 
   ton_ = std::make_unique<Ton>(flutter_controller_->engine()->messenger());
+  anruf_ = std::make_unique<Anruf>(flutter_controller_->engine()->messenger(),
+                                   GetHandle());
   video_ = std::make_unique<Video>(flutter_controller_->engine()->messenger(),
                                    GetHandle());
   sperre_ = std::make_unique<Sperre>(flutter_controller_->engine()->messenger(),
@@ -166,6 +168,7 @@ void FlutterWindow::OnDestroy() {
   bilder_ = nullptr;
   datei_ = nullptr;
   ton_ = nullptr;
+  anruf_ = nullptr;
   video_ = nullptr;
   sperre_ = nullptr;
   if (flutter_controller_) {
@@ -193,6 +196,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();
       break;
+    case Anruf::kAufgenommen:
+      if (anruf_) anruf_->Weitergeben();
+      return 0;
     case Sperre::kFertig:
       if (sperre_) sperre_->Beantworten(wparam, lparam);
       return 0;

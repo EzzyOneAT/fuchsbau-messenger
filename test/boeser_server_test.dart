@@ -10,6 +10,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fuchsbau_messenger/anruf.dart';
 import 'package:fuchsbau_messenger/bild_saeubern.dart';
 import 'package:fuchsbau_messenger/dokument.dart';
 import 'package:fuchsbau_messenger/frist.dart';
@@ -29,6 +30,7 @@ import 'package:fuchsbau_messenger/update.dart';
 import 'package:fuchsbau_messenger/verbindung.dart';
 import 'package:libsignal/libsignal.dart';
 
+import 'anruf_hilfe.dart';
 import 'bild_saeubern_test.dart' show grossesBild;
 import 'krypto_hilfe.dart';
 import 'profilbilder_test.dart' show rauschen;
@@ -67,6 +69,13 @@ class Spion {
   /// Darf Pakete vom Server zur App ändern oder vervielfachen.
   List<Map<String, dynamic>> Function(Map<String, dynamic>) zurApp = (p) => [p];
 
+  /// Der Ton von Anrufen, wie er von der App zum Server geht. Die Zahl ist die
+  /// Verbindung.
+  final ton = <(int, Uint8List)>[];
+
+  /// Darf ihn auf dem Weg zur anderen App ändern oder vervielfachen.
+  List<Uint8List> Function(Uint8List) tonZurApp = (p) => [p];
+
   /// false = Paket von der App zum Server verschlucken.
   bool Function(String) zumServer = (_) => true;
 
@@ -86,10 +95,20 @@ class Spion {
         Leitung.fingerabdruck(echt.der),
       );
       app.listen((p) {
+        if (p is Uint8List) {
+          spion.ton.add((app.hashCode, p));
+          return _weiter(server, p);
+        }
         spion.mitschnitt.writeln('APP    $p');
         if (spion.zumServer(p as String)) _weiter(server, p);
       }, onDone: server.close);
       server.listen((p) {
+        if (p is Uint8List) {
+          for (final neu in spion.tonZurApp(p)) {
+            _weiter(app, neu);
+          }
+          return;
+        }
         spion.mitschnitt.writeln('SERVER $p');
         final paket = jsonDecode(p as String) as Map<String, dynamic>;
         for (final neu in spion.zurApp(paket)) {
@@ -101,7 +120,7 @@ class Spion {
   }
 
   /// Beim Trennen kann noch etwas unterwegs sein. Das geht dann verloren.
-  static void _weiter(WebSocket an, String paket) {
+  static void _weiter(WebSocket an, Object paket) {
     try {
       an.add(paket);
     } on StateError {
@@ -121,7 +140,8 @@ class Spion {
 late Handy chef;
 
 class Handy {
-  Handy(this.verbindung, this.konto, this.krypto);
+  Handy(this.verbindung, this.konto, this.krypto, this.ton);
+  final FalschesGeraet ton;
   final Verbindung verbindung;
   final Konto konto;
   final Krypto krypto;
@@ -140,12 +160,13 @@ class Handy {
   }
 
   static Future<Handy> starten(Konto konto, Krypto krypto) async {
-    final verbindung = Verbindung();
+    final ton = FalschesGeraet();
+    final verbindung = Verbindung(anrufGeraet: ton);
     verbindung.updater.ordner =
         () async => Directory('${krypto.tresor.dateiOrdner.path}-update');
     verbindung.starten(konto, krypto);
     await warte(() => verbindung.verbunden);
-    return Handy(verbindung, konto, krypto);
+    return Handy(verbindung, konto, krypto, ton);
   }
 
   List<String> chatMit(Handy anderer) => [
@@ -1665,6 +1686,26 @@ void main() {
       bericht.zeile('OK  Zwei Geräte: Profil und Blockliste gleichen sich ab');
     });
 
+    test('Anruf: Beide klingeln, der PC nimmt an', () async {
+      final (a, b) = await zweiFreunde();
+      final pc = await koppeln(b);
+      await a.verbindung.nachrichtSenden(b.code, 'Hallo');
+      await warte(() => pc.chatMit(a).length == 1);
+      await a.verbindung.anrufen(b.code);
+      await warte(() =>
+          b.verbindung.anrufe.laufend != null && pc.verbindung.anrufe.laufend != null);
+      await pc.verbindung.anrufe.annehmen();
+      a.ton.mikrofon = ton(1);
+      await warte(() => pc.ton.gehoert.any((t) => lautstaerke(t) > 20000));
+      expect(b.verbindung.anrufe.laufend, isNull);
+      expect(b.ton.gehoert, isEmpty);
+      expect(b.ton.rufe, isNot(contains('starten')));
+      a.verbindung.anrufe.auflegen();
+      await warte(() => pc.verbindung.anrufe.laufend == null);
+      expect(b.chatMit(a), ['Hallo']); // nichts verpasst
+      bericht.zeile('OK  Anruf mit zwei Geräten: nur eines hört zu');
+    });
+
     test('Abmelden: Der PC verliert alles, das Handy schreibt weiter', () async {
       final (a, b) = await zweiFreunde();
       final pc = await koppeln(a);
@@ -1818,6 +1859,164 @@ void main() {
       expect(await pc.verbindung.nachrichtSenden(b.code, 'x'), contains('neueste'));
       expect(await a.verbindung.nachrichtSenden(b.code, 'y'), isNull);
       await warte(() => pc.chatMit(b).contains('y'));
+    });
+  });
+
+  group('Anrufe', () {
+    /// Zwei, die miteinander sprechen.
+    Future<(Handy, Handy)> gespraech() async {
+      final (a, b) = await zweiFreunde();
+      await a.verbindung.anrufen(b.code);
+      await warte(() => a.verbindung.anrufe.laufend?.stand == AnrufStand.klingeltDort);
+      expect(b.ton.rufe, ['klingeln laut']);
+      await b.verbindung.anrufe.annehmen();
+      await warte(() => [a, b].every(
+          (h) => h.verbindung.anrufe.laufend?.stand == AnrufStand.spricht));
+      return (a, b);
+    }
+
+    test('Der Spion sieht nur gleich große Pakete im selben Takt', () async {
+      final (a, b) = await gespraech();
+      Future<int> eineSekunde() async {
+        spion.ton.clear();
+        await Future<void>.delayed(const Duration(seconds: 1));
+        for (final (_, p) in spion.ton) {
+          expect(p, hasLength(348));
+        }
+        expect({for (final (leitung, _) in spion.ton) leitung}, hasLength(2));
+        return spion.ton.length;
+      }
+
+      final still = await eineSekunde();
+      a.ton.mikrofon = ton(1);
+      await warte(() => b.ton.gehoert.any((t) => lautstaerke(t) > 20000));
+      expect(a.ton.gehoert.any((t) => lautstaerke(t) > 100), isFalse);
+      final laut = await eineSekunde();
+      a.verbindung.anrufe.stummSetzen(true);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      b.ton.gehoert.clear();
+      final stumm = await eineSekunde();
+      // Stumm heißt wirklich stumm, aber die Pakete laufen weiter.
+      expect(b.ton.gehoert.every((t) => lautstaerke(t) < 100), isTrue);
+      expect(b.ton.gehoert.length, greaterThan(10));
+      for (final anzahl in [still, laut, stumm]) {
+        expect(anzahl, inInclusiveRange(30, 60)); // 2 mal 25 in der Sekunde
+      }
+
+      // Die Leitung für den Ton nennt weder Namen noch Codes.
+      final zeilen = spion.mitschnitt.toString().split('\n');
+      final anmeldungen =
+          zeilen.where((z) => z.contains('"typ":"gespraech"')).toList();
+      expect(anmeldungen, hasLength(2));
+      for (final z in anmeldungen) {
+        final paket = jsonDecode(z.substring(7)) as Map<String, dynamic>;
+        expect(paket.keys, unorderedEquals(['typ', 'id', 'seite', 'karte']));
+        expect(z, isNot(contains('FUX')));
+      }
+      expect(zeilen.join(), isNot(contains('anruf"'))); // nur die Karten
+      expect(zeilen.join(), isNot(contains('klingelt')));
+      final raum = (jsonDecode(anmeldungen[0].substring(7)) as Map)['id'] as String;
+      final db = File('${ordner.path}/test.db').readAsBytesSync();
+      expect(enthaelt(db, utf8.encode(raum)), isFalse);
+
+      b.verbindung.anrufe.auflegen();
+      await warte(() => a.verbindung.anrufe.laufend == null);
+      expect(a.ton.an || b.ton.an, isFalse);
+      spion.ton.clear();
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(spion.ton, isEmpty);
+      expect(a.chatMit(b) + b.chatMit(a), isEmpty);
+      bericht.zeile('OK  Anruf: still $still, laut $laut, stumm $stumm Pakete in '
+          'der Sekunde, alle 348 Bytes');
+    });
+
+    test('Der Spion fälscht, verdoppelt, vertauscht und spiegelt den Ton', () async {
+      final (a, b) = await gespraech();
+      a.ton.mikrofon = ton(1);
+      await warte(() => b.ton.gehoert.any((t) => lautstaerke(t) > 20000));
+      final zufall = Uint8List.fromList(List.generate(348, (i) => i * 7 % 256));
+      // Nur Falsches: Niemand hört etwas.
+      var alt = spion.ton.last.$2;
+      for (final (name, falsch) in <(String, List<Uint8List> Function(Uint8List))>[
+        ('verändert', (p) => [Uint8List.fromList(p)..[200] ^= 1]),
+        ('Nummer erhöht', (p) => [Uint8List.fromList(p)..[7] ^= 0x80]),
+        ('Müll', (p) => [zufall, Uint8List(348), Uint8List(0), Uint8List(9000)]),
+        ('altes', (p) => [alt]),
+      ]) {
+        spion.tonZurApp = falsch;
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        a.ton.gehoert.clear();
+        b.ton.gehoert.clear();
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+        expect(a.ton.gehoert.length + b.ton.gehoert.length, 0, reason: name);
+      }
+      // Alles doppelt, dazu Altes: Es ist trotzdem jedes nur einmal zu hören.
+      spion.tonZurApp = (p) {
+        final vorher = alt;
+        alt = p;
+        return [p, p, vorher];
+      };
+      spion.ton.clear();
+      b.ton.gehoert.clear();
+      a.ton.gehoert.clear();
+      await Future<void>.delayed(const Duration(seconds: 1));
+      expect(b.ton.gehoert.length + a.ton.gehoert.length,
+          inInclusiveRange(20, spion.ton.length + 4));
+      a.verbindung.anrufe.auflegen();
+      await warte(() => b.verbindung.anrufe.laufend == null);
+      bericht.zeile('OK  Gefälschter Ton ist nicht zu hören');
+    });
+
+    test('Kurz ohne Netz: Das Gespräch geht von selbst weiter', () async {
+      final (a, b) = await gespraech();
+      await spion.trennen();
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      a.ton.gehoert.clear();
+      b.ton.gehoert.clear();
+      a.ton.mikrofon = ton(1);
+      await warte(() =>
+          a.ton.gehoert.length > 10 &&
+          b.ton.gehoert.any((t) => lautstaerke(t) > 20000));
+      expect(b.verbindung.anrufe.laufend?.stand, AnrufStand.spricht);
+      a.verbindung.anrufe.auflegen();
+      await warte(() => b.verbindung.anrufe.laufend == null);
+    });
+
+    test('Offline angerufen: Später steht „Verpasster Anruf“ im Chat', () async {
+      final (a, b) = await zweiFreunde();
+      b.verbindung.stoppen();
+      await a.verbindung.anrufen(b.code);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expect(a.verbindung.anrufe.laufend!.stand, AnrufStand.waehlt);
+      a.verbindung.anrufe.auflegen();
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      b.verbindung.starten(b.konto, b.krypto);
+      await warte(() => b.chatMit(a).isNotEmpty);
+      expect(b.chatMit(a).single,
+          matches(RegExp(r'^\[Verpasster Anruf um \d\d:\d\d Uhr\]$')));
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(b.verbindung.anrufe.laufend, isNull); // klingelt nicht mehr
+      expect(a.chatMit(b), isEmpty);
+    });
+
+    test('Blockiert: Bei mir klingelt es nicht', () async {
+      final (a, b) = await zweiFreunde();
+      await b.verbindung.blockieren(a.code, 'Fabian');
+      await a.verbindung.anrufen(b.code);
+      await Future<void>.delayed(const Duration(seconds: 1));
+      expect(b.ton.rufe, isEmpty);
+      expect(b.verbindung.anrufe.laufend, isNull);
+      a.verbindung.anrufe.auflegen();
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expect(b.chatMit(a), isEmpty);
+    });
+
+    test('Während des Gesprächs blockiert: Es ist sofort zu Ende', () async {
+      final (a, b) = await gespraech();
+      await b.verbindung.blockieren(a.code, 'Fabian');
+      expect(b.ton.an, isFalse);
+      expect(b.verbindung.anrufe.laufend, isNull);
+      a.verbindung.anrufe.auflegen();
     });
   });
 

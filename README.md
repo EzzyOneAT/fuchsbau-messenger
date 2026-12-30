@@ -276,6 +276,31 @@ Der Server sieht: dass ein Bild kommt und ungefähr, wie groß es ist.
 
 Der Server sieht ungefähr, wie lang eine Sprachnachricht ist.
 
+## Anrufe
+
+Chat öffnen → Hörer. Nur mit geprüften Kontakten, nicht in Gruppen.
+
+- Anklingeln, Annehmen und Auflegen sind normale Ende-zu-Ende-verschlüsselte
+  Nachrichten. Beide Geräte würfeln dabei je 32 Byte. Daraus entstehen Schlüssel
+  nur für dieses Gespräch, für jede Richtung einer (`lib/krypto/anruf_schluessel.dart`).
+  Sie liegen nur im Arbeitsspeicher.
+- Jedes Paket ist genau 348 Bytes groß und enthält 40 Millisekunden Ton. Es geht
+  im selben Takt weiter, wenn niemand spricht oder das Mikrofon stumm ist. Darum
+  drückt `lib/adpcm.dart` jeden Messwert auf immer genau 4 Bit zusammen.
+  Verfahren, die Stille kleiner machen, würden verraten, wer wann spricht.
+- Jedes Paket hat eine Nummer und ein Siegel. Gefälschte, wiederholte und
+  vertauschte Pakete sind nicht zu hören.
+- Der Ton läuft über eine eigene Verbindung zum Server, nie direkt zum anderen.
+  So erfährt keiner die IP-Adresse des anderen.
+- Das Mikrofon geht erst an, wenn der Angerufene auf „Annehmen“ tippt. Ohne Netz
+  wartet das Gespräch 20 Sekunden, bevor es auflegt.
+- Rund 14 KB pro Sekunde in jede Richtung, das sind etwa 100 MB pro Stunde.
+
+Der Server sieht: dass zwei Verbindungen gleich große Pakete tauschen und wie
+lange. Auf dieser Leitung meldet sich niemand mit seinem Code an, und der Server
+schreibt nichts auf. Wer den Server aber übernimmt, kann an IP-Adresse und
+Uhrzeit erraten, wer mit wem telefoniert. Den Ton hört auch er nicht.
+
 ## Sticker
 
 - Smiley-Auswahl → zweiter Reiter. Aus jedem JPG, PNG oder WebP wird ein PNG mit
@@ -459,6 +484,8 @@ Unterschrift hat.
 | App → Server | `datei_holen` (von, id, ab) → bis zu 8 `datei_stueck` / `datei_weg` |
 | App → Server | `datei_fertig` (von, id): Haben es alle, löscht der Server die Datei |
 | App → Server | `update_holen` (geraet, nummer, ab) → bis zu 4 `update_stueck` / `update_weg` |
+| App → Server | `anruf_karte` → `anruf_karte` (karte), gilt einmal und 30 Sekunden |
+| App → Server | `gespraech` (id, seite, karte) statt `anmelden`, danach nur noch Ton |
 | Server → App | `update` (angaben, unterschrift): neueste Version |
 | Server → App | `liste` (kontakte, anfragen, gesendet, gruppen, blockiert), `vorrat`, `fehler` |
 | Server → App | `wartend` (ids): was von mir noch nicht abgeholt ist |
@@ -478,6 +505,7 @@ Unterschrift hat.
 - [x] 6d. Schutz vor Screenshots
 - [x] 6g. Antworten, PDF, Word und Excel
 - [x] 6h. Zwei Geräte mit demselben Konto
+- [x] 6i. Sprachanrufe
 - [x] 6f. YouTube-Links in der App abspielen
 - [ ] 6e. Videos versenden (zurückgestellt, erst nach der Testphase neu überlegen)
 - [x] 7. Fester Schlüssel für die App und Update-Funktion

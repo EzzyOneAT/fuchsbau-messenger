@@ -25,6 +25,10 @@ Zu einem Konto gehoeren hoechstens zwei Geraete, zum Beispiel Handy und PC. Das
 erste heisst wie das Konto ("FUX-..."), das zweite "FUX-.../2". Jedes hat eigene
 Schluessel und einen eigenen Briefkasten. Kontakte und Gruppen gelten fuer beide.
 
+Anrufe laufen ueber eine eigene, namenlose Verbindung. Der Server verbindet nur
+zwei Leitungen mit derselben Zufallsnummer und reicht gleich grosse, verschluesselte
+Pakete weiter. Er schreibt nichts davon auf, auch nicht, wer telefoniert.
+
 Befehle:
   messenger_server.py --chef ADRESSE         zeigt sie, solange es keinen gibt
   messenger_server.py --chef ADRESSE neu     macht jemand anderen zum Chef
@@ -52,6 +56,7 @@ from collections import Counter, defaultdict, deque
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import NamedTuple
 
 import segno
 from cryptography import x509
@@ -86,6 +91,16 @@ MAX_BRIEFE_EIGENE = 3000  # zwischen den zwei Geraeten eines Kontos
 MAX_KOPPLER = 20        # neue Geraete, die gerade auf ihr Konto warten
 KOPPELN_GEDULD = 5 * 60
 MAX_KOPPEL_PAKET = 8000
+
+# Anrufe. Jedes Paket ist genau gleich gross, egal ob jemand spricht oder schweigt.
+ANRUF_PAKET = 348       # 40 Millisekunden Ton
+MAX_GESPRAECHE = 100    # gleichzeitig
+MAX_KARTEN = 20         # pro Konto und Minute
+KARTE_GILT = 30
+ALLEIN = 30             # so lange wartet ein Ende auf das andere
+ANRUF_STAU = 20 * ANRUF_PAKET  # mehr wartet nicht, sonst kaeme der Ton viel zu spaet
+MAX_ANRUF_DAUER = 6 * 60 * 60
+
 TAG = 24 * 60 * 60
 MAX_FRIST = TAG         # laenger als 24 Stunden bleibt NICHTS liegen
 
@@ -126,6 +141,8 @@ WOANDERS_ANGEMELDET = 4000  # eigene Nummer fuer "Verbindung ersetzt"
 
 online = {}  # Geraet -> Verbindung
 koppler = {}  # Kennung -> Future, das auf das Konto wartet
+karten = {}  # Eintrittskarte fuer einen Anruf -> gilt bis. Fuer wen, steht NICHT dabei.
+gespraeche = {}  # Zufallsnummer -> [Verbindung oder None, Verbindung oder None]
 zeiten = defaultdict(deque)  # fuer die Begrenzungen pro Minute
 unbekannte = Counter()  # Adresse -> Verbindungen ohne Anmeldung
 db = None
@@ -1166,7 +1183,63 @@ def konto_loeschen(geraet, paket):
     melden("  Ein Konto wurde geloescht")
 
 
+# --- Anrufe --------------------------------------------------------------
+class Gespraech(NamedTuple):
+    kennung: str
+    seite: int  # 0 oder 1
+
+
+def karte_geben(geraet, _paket):
+    """Nur wer ein Konto hat, darf telefonieren. Die Karte selbst verraet nicht, wer."""
+    if zu_oft(("anruf", konto_von(geraet)), MAX_KARTEN):
+        return fehler(geraet, "Zu viele Anrufe. Warte bitte eine Minute.", "anruf_karte")
+    jetzt = time.monotonic()
+    for alte in [k for k, bis in karten.items() if bis < jetzt]:
+        del karten[alte]
+    karte = secrets.token_hex(16)
+    karten[karte] = jetzt + KARTE_GILT
+    senden(geraet, {"typ": "anruf_karte", "karte": karte})
+
+
+async def gespraech_fuehren(verbindung, kennung, seite):
+    """Reicht weiter, was von einem Ende kommt, bis es auflegt."""
+    if kennung not in gespraeche and len(gespraeche) >= MAX_GESPRAECHE:
+        return
+    enden = gespraeche.setdefault(kennung, [None, None])
+    # Nach einem Funkloch kommt dasselbe Ende mit einer neuen Verbindung wieder.
+    alte, enden[seite] = enden[seite], verbindung
+    if alte is not None:
+        asyncio.create_task(alte.close())
+    beginn = zuletzt_zu_zweit = time.monotonic()
+    anzahl = 0
+    try:
+        while enden[seite] is verbindung:
+            paket = await asyncio.wait_for(verbindung.recv(), ALLEIN)
+            jetzt = time.monotonic()
+            anzahl += 1
+            # 25 Pakete pro Sekunde sind normal. Nach einer Stockung kommen kurz mehr.
+            if (not isinstance(paket, bytes) or len(paket) != ANRUF_PAKET
+                    or anzahl > 200 + 40 * (jetzt - beginn) or jetzt - beginn > MAX_ANRUF_DAUER):
+                return
+            anderer = enden[1 - seite]
+            if anderer is not None:
+                zuletzt_zu_zweit = jetzt
+                # Bei schlechtem Netz lieber eine Luecke als immer mehr Verspaetung.
+                if anderer.transport.get_write_buffer_size() < ANRUF_STAU:
+                    broadcast([anderer], paket)
+            elif jetzt - zuletzt_zu_zweit > ALLEIN:
+                return
+    except asyncio.TimeoutError:
+        pass
+    finally:
+        if enden[seite] is verbindung:
+            enden[seite] = None
+        if enden == [None, None] and gespraeche.get(kennung) is enden:
+            del gespraeche[kennung]
+
+
 AKTIONEN = {
+    "anruf_karte": karte_geben,
     "einladen": einladen,
     "anfrage": anfrage_stellen,
     "annehmen": anfrage_annehmen,
@@ -1196,7 +1269,7 @@ AKTIONEN = {
 
 # --- Verbindungen --------------------------------------------------------
 async def anmelden(verbindung):
-    """Bearbeitet das erste Paket. Gibt den Code zurueck oder None."""
+    """Bearbeitet das erste Paket. Gibt den Code zurueck, ein Gespraech oder None."""
     async def ablehnen(text, art=""):
         await verbindung.send(json.dumps({"typ": "fehler", "text": text, "art": art}))
 
@@ -1280,6 +1353,14 @@ async def anmelden(verbindung):
         await ablehnen("Der Server kennt dieses Konto nicht.", art="konto")
         return None
 
+    if typ == "gespraech":
+        kennung, seite = text_holen(paket, "id"), paket.get("seite")
+        gilt = karten.pop(text_holen(paket, "karte"), 0) >= time.monotonic()
+        if gilt and KOPPEL_MUSTER.fullmatch(kennung) and type(seite) is int and seite in (0, 1):
+            return Gespraech(kennung, seite)
+        await ablehnen("Der Anruf ging nicht.")
+        return None
+
     await ablehnen("Bitte zuerst anmelden.")
     return None
 
@@ -1308,14 +1389,17 @@ async def verbindung_bearbeiten(verbindung):
     try:
         unbekannte[woher] += 1
         try:
-            geraet = await anmelden(verbindung)
+            wer = await anmelden(verbindung)
         finally:
             unbekannte[woher] -= 1
             if not unbekannte[woher]:
                 del unbekannte[woher]
-        if geraet is None:
+        if isinstance(wer, Gespraech):
+            return await gespraech_fuehren(verbindung, *wer)
+        if wer is None:
             return
 
+        geraet = wer
         code = konto_von(geraet)
         alte = online.get(geraet)
         online[geraet] = verbindung

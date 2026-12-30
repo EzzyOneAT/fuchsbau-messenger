@@ -29,13 +29,14 @@ object Ton {
     const val LAENGSTENS = RATE * 2 * 60 * 5 // 5 Minuten
 
     private var frage: MethodChannel.Result? = null
+    private var danach: () -> Unit = {}
     private var aufnahme: Aufnahme? = null
     private var wiedergabe: Wiedergabe? = null
 
     fun anmelden(context: Context, bote: BinaryMessenger) {
         MethodChannel(bote, "fuchsbau/ton").setMethodCallHandler { aufruf, antwort ->
             when (aufruf.method) {
-                "aufnehmen" -> aufnehmen(antwort)
+                "aufnehmen" -> mitErlaubnis(antwort) { starten(antwort) }
                 "stand" -> antwort.success(aufnahme?.let { listOf(it.laenge, it.pegel) })
                 "stopp" -> {
                     antwort.success(aufnahme?.beenden())
@@ -66,16 +67,18 @@ object Ton {
         context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
 
-    private fun aufnehmen(antwort: MethodChannel.Result) {
+    /** Fragt, wenn noetig, nach dem Mikrofon. [dann] laeuft nur bei einem Ja. */
+    fun mitErlaubnis(antwort: MethodChannel.Result, dann: () -> Unit) {
         val fenster = Melder.fenster
         if (fenster == null) {
             // Ohne sichtbare App wird niemals aufgenommen.
             antwort.error("fenster", "Die App ist nicht im Vordergrund.", null)
         } else if (erlaubt(fenster)) {
-            starten(antwort)
+            dann()
         } else {
             frage?.error("abgebrochen", "Abgebrochen.", null)
             frage = antwort
+            danach = dann
             fenster.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), FRAGE)
         }
     }
@@ -84,7 +87,7 @@ object Ton {
         val antwort = frage ?: return
         frage = null
         if (erlaubt(fenster)) {
-            starten(antwort)
+            danach()
         } else {
             antwort.error(
                 "erlaubnis",

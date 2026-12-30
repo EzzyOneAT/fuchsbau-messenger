@@ -68,6 +68,7 @@ void main() {
     expect(Melder.text(1, 0), 'Neue Nachricht');
     expect(Melder.text(3, 1), '3 neue Nachrichten, Neue Kontaktanfrage');
     expect(Melder.text(0, 0, 2), 'Einladung in eine Gruppe');
+    expect(Melder.text(1, 0, 0, 2), '2 verpasste Anrufe, Neue Nachricht');
   });
 
   test('Ton: Länge, Zeit und Wellenform', () {

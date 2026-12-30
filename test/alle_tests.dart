@@ -5,6 +5,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'angriffe_test.dart' as angriffe;
+import 'anruf_test.dart' as anrufe;
 import 'antworten_test.dart' as antworten;
 import 'bild_saeubern_test.dart' as bilder;
 import 'boeser_server_test.dart' as server;
@@ -32,6 +33,7 @@ void main() {
     group('Sticker', sticker.main);
     group('Dokumente', dokument.main);
     group('Antworten', antworten.main);
+    group('Anrufe', anrufe.main);
     group('Sicherung', sicherung.main);
     group('Updates', update.main);
     group('Böser Server', server.main);

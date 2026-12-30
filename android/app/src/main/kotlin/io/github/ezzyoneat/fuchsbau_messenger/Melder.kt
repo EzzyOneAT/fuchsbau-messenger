@@ -25,6 +25,7 @@ import io.flutter.plugin.common.MethodChannel
 object Melder {
     const val FRAGE = 1
     const val KANAL_DIENST = "verbindung"
+    const val KANAL_ANRUF = "anrufe"
     private const val KANAL_NEU = "nachrichten"
     private const val MOTOR = "fuchsbau"
     private const val MELDUNG = 2
@@ -70,6 +71,7 @@ object Melder {
         Bildwahl.anmelden(motor.dartExecutor.binaryMessenger)
         Dateiwahl.anmelden(motor.dartExecutor.binaryMessenger)
         Ton.anmelden(app, motor.dartExecutor.binaryMessenger)
+        Anruf.anmelden(app, motor.dartExecutor.binaryMessenger)
         Installateur.anmelden(app, motor.dartExecutor.binaryMessenger)
         VideoFenster.anmelden(motor.dartExecutor.binaryMessenger)
         Sperre.anmelden(motor.dartExecutor.binaryMessenger)
@@ -81,7 +83,7 @@ object Melder {
         return motor
     }
 
-    private fun verwalter(context: Context) =
+    fun verwalter(context: Context): NotificationManager =
         context.getSystemService(NotificationManager::class.java)
 
     // --- Im Hintergrund verbunden bleiben -------------------------------
@@ -111,7 +113,7 @@ object Melder {
         antwort.success(fenster?.let { starten(it.applicationContext) } ?: false)
     }
 
-    private fun erlaubt(context: Context): Boolean =
+    fun erlaubt(context: Context): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED
@@ -194,6 +196,11 @@ object Melder {
                         "Neue Nachrichten",
                         NotificationManager.IMPORTANCE_HIGH,
                     ),
+                    NotificationChannel(
+                        KANAL_ANRUF,
+                        "Anrufe",
+                        NotificationManager.IMPORTANCE_HIGH,
+                    ).apply { setSound(null, null) }, // Es klingelt schon Anruf.kt.
                 ),
             )
             Notification.Builder(context, kanal)

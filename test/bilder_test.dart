@@ -9,6 +9,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fuchsbau_messenger/anruf.dart';
+import 'package:fuchsbau_messenger/anruf_seite.dart';
 import 'package:fuchsbau_messenger/bild_saeubern.dart';
 import 'package:fuchsbau_messenger/bild_seite.dart';
 import 'package:fuchsbau_messenger/blockierte_seite.dart';
@@ -434,6 +436,16 @@ void _tests() {
     'frist': (v) => ChatSeite(verbindung: v, partner: anna),
     'dokumente': (v) => ChatSeite(verbindung: v, partner: anna),
     'antworten': (v) => ChatSeite(verbindung: v, partner: anna),
+    for (final stand in [AnrufStand.klingelt, AnrufStand.spricht])
+      'anruf_${stand.name}': (v) {
+        v.anrufe.empfangen(anna, {
+          'was': 'start',
+          'id': 'ab' * 16,
+          'salz': base64Encode(Uint8List(32)),
+        });
+        final anruf = v.anrufe.laufend!..stand = stand;
+        return AnrufSeite(verbindung: v, anruf: anruf);
+      },
     'gruppe': (v) => GruppeSeite(verbindung: v, id: bau),
     'gruppe_neu': (v) => GruppeBearbeitenSeite(verbindung: v),
     'chat_ton': (v) => ChatSeite(verbindung: v, partner: anna),

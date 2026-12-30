@@ -469,6 +469,12 @@ class _ChatSeiteState extends State<ChatSeite> {
                   ),
                 if (kontakt != null && geprueft)
                   IconButton(
+                    onPressed: () => widget.verbindung.anrufen(widget.partner),
+                    icon: const Icon(Icons.call),
+                    tooltip: 'Anrufen',
+                  ),
+                if (kontakt != null && geprueft)
+                  IconButton(
                     onPressed: () => _sicherheitOeffnen(kontakt.name),
                     icon: Icon(
                       widget.verbindung.verglichen(widget.partner)

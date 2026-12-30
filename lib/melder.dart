@@ -20,10 +20,11 @@ class Melder {
     required int nachrichten,
     required int anfragen,
     int einladungen = 0,
+    int anrufe = 0,
     required bool vordergrund,
     required bool erlaubt,
   }) async {
-    final neu = nachrichten + anfragen + einladungen;
+    final neu = nachrichten + anfragen + einladungen + anrufe;
     final mehr = neu > _bekannt;
     _bekannt = neu;
     if (vordergrund || !erlaubt || neu == 0) {
@@ -33,11 +34,19 @@ class Melder {
       await _rufen('weg');
     } else if (mehr) {
       _sichtbar = true;
-      await _rufen('melden', text(nachrichten, anfragen, einladungen));
+      await _rufen('melden', text(nachrichten, anfragen, einladungen, anrufe));
     }
   }
 
-  static String text(int nachrichten, int anfragen, [int einladungen = 0]) => [
+  static String text(
+    int nachrichten,
+    int anfragen, [
+    int einladungen = 0,
+    int anrufe = 0,
+  ]) =>
+      [
+        if (anrufe == 1) 'Verpasster Anruf',
+        if (anrufe > 1) '$anrufe verpasste Anrufe',
         if (nachrichten == 1) 'Neue Nachricht',
         if (nachrichten > 1) '$nachrichten neue Nachrichten',
         if (anfragen == 1) 'Neue Kontaktanfrage',

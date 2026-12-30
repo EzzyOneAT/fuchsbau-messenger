@@ -1,3 +1,11 @@
+# 0.12.0
+Neu
+- Anrufen: Öffne einen Chat und tippe oben auf den Hörer. Das geht vom Handy und vom PC. Hast du beide gekoppelt, klingeln beide.
+- Verpasst? Das steht dann im Chat, auch wenn du gerade offline warst.
+- Freunde brauchen auch diese Version.
+Sicherer
+- Jeder Anruf ist Ende-zu-Ende-verschlüsselt, mit Schlüsseln nur für dieses eine Gespräch. Jedes Paket ist gleich groß, auch wenn niemand spricht. So verrät nicht einmal die Größe etwas über euer Gespräch.
+
 # 0.11.7
 Neu
 - Fünf neue Tauben: mit Goldketten, mit Muskeln, gestresst, als Geheimagent und als Brieftaube. Dazu zwei Bierkrüge, die anstoßen, eine Schrotflinte und zwei Gewehre. Freunde mit einer älteren Version sehen dafür ein Wort.

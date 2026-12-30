@@ -76,7 +76,13 @@ class Leitung {
   }
 
   /// Öffnet den WebSocket, aber nur zu dem Server mit diesem Fingerabdruck.
-  static Future<WebSocket> oeffnen(Uri adresse, String fingerabdruck) async {
+  /// [gleichGross]: nichts zusammendrücken. Sonst wären gleich große Pakete auf
+  /// dem Weg nicht mehr gleich groß.
+  static Future<WebSocket> oeffnen(
+    Uri adresse,
+    String fingerabdruck, {
+    bool gleichGross = false,
+  }) async {
     var fremd = false;
     final client = HttpClient(context: _kontext)
       ..findProxy = null
@@ -98,6 +104,9 @@ class Leitung {
       final socket = await WebSocket.connect(
         adresse.toString(),
         customClient: client,
+        compression: gleichGross
+            ? CompressionOptions.compressionOff
+            : CompressionOptions.compressionDefault,
       ).timeout(_geduld);
       // Alle 30 Sekunden prüfen, ob die Verbindung noch lebt.
       socket.pingInterval = const Duration(seconds: 30);

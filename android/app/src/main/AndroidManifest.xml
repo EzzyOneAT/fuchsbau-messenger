@@ -11,9 +11,16 @@
          Geraete ohne Kamera sind auch erlaubt. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
-    <!-- Nur fuer Sprachnachrichten, solange man die Aufnahme sieht -->
+    <!-- Nur fuer Sprachnachrichten, solange man die Aufnahme sieht, und fuer
+         Anrufe, solange man telefoniert -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <!-- Anrufe: klingeln, laut oder leise, Bildschirm aus am Ohr, und das
+         Mikrofon bleibt an, wenn man kurz die App wechselt -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- App-Sperre mit Gesicht oder Fingerabdruck -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- Updates der App selbst. Android fragt jedes Mal nach. -->
@@ -85,6 +92,13 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Haelt die Verbindung zum eigenen Chat-Server, ohne Google-Push" />
         </service>
+        <service
+            android:name=".AnrufDienst"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+        <receiver
+            android:name=".AnrufAblehnen"
+            android:exported="false" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

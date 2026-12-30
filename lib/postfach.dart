@@ -527,9 +527,10 @@ class Postfach {
   Future<List<Umschlag>> stillSchicken(
     String chat,
     String an,
-    Map<String, dynamic> inhalt,
-  ) =>
-      _verschicken(chat, [an], _neueId(), inhalt, _jetzt.add(Frist.laengste));
+    Map<String, dynamic> inhalt, [
+    Duration gilt = Frist.laengste,
+  ]) =>
+      _verschicken(chat, [an], _neueId(), inhalt, _jetzt.add(gilt));
 
   /// Schickt mein Profilbild oder meinen Status an einen Kontakt, wenn er es
   /// noch nicht hat.
@@ -763,6 +764,9 @@ class Postfach {
         case 'status_ok' when chat == von:
           status.bestaetigt(von, inhalt['summe'] as String);
           return (Eingang.sonstiges, null, chat);
+        case 'anruf' when chat == von:
+          danach = () => anruf?.call(geraet, inhalt);
+          return (Eingang.sonstiges, _verpassterAnruf(von, inhalt), chat);
         default:
           return (Eingang.sonstiges, null, chat);
       }
@@ -1002,6 +1006,24 @@ class Postfach {
   }
 
   // Die folgenden zwei nur in einer Transaktion des Tresors.
+
+  /// Bekommt alles, was Kontakte zu einem Anruf schicken: Gerät, Inhalt.
+  void Function(String geraet, Map<String, dynamic> inhalt)? anruf;
+
+  Nachricht? _verpassterAnruf(String von, Map<String, dynamic> inhalt) {
+    final wann = inhalt['verpasst'];
+    if (inhalt['was'] != 'ende' || wann is! int) return null;
+    // Stimmt die Uhr dort nicht, gilt meine.
+    final jetzt = _jetzt.toLocal();
+    final her = Duration(milliseconds: jetzt.millisecondsSinceEpoch - wann);
+    final um =
+        her.isNegative || her > Frist.laengste ? jetzt : jetzt.subtract(her);
+    String zwei(int zahl) => '$zahl'.padLeft(2, '0');
+    return _hinweisSpeichern(
+      von,
+      'Verpasster Anruf um ${zwei(um.hour)}:${zwei(um.minute)} Uhr',
+    );
+  }
 
   Nachricht? _gruppeUmbenannt(Gruppe alt, Gruppe neu) => alt.name == neu.name
       ? null

@@ -51,13 +51,17 @@ class Tongeraet {
 
   static Future<void> anhalten() => _rufen<void>('anhalten');
 
-  static Future<T?> _rufen<T>(String was, [Object? wert]) async {
-    try {
-      return await _kanal.invokeMethod<T>(was, wert);
-    } on PlatformException catch (fehler) {
-      throw TonFehler(fehler.message ?? 'Das Gerät meldet einen Fehler.');
-    } on MissingPluginException {
-      throw const TonFehler('Das geht auf diesem Gerät noch nicht.');
-    }
+  static Future<T?> _rufen<T>(String was, [Object? wert]) =>
+      tonRufen(_kanal, was, wert);
+}
+
+/// Ruft den Teil in Kotlin oder C++ auf. Wirft [TonFehler].
+Future<T?> tonRufen<T>(MethodChannel kanal, String was, [Object? wert]) async {
+  try {
+    return await kanal.invokeMethod<T>(was, wert);
+  } on PlatformException catch (fehler) {
+    throw TonFehler(fehler.message ?? 'Das Gerät meldet einen Fehler.');
+  } on MissingPluginException {
+    throw const TonFehler('Das geht auf diesem Gerät noch nicht.');
   }
 }

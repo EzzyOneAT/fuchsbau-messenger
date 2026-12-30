@@ -10,6 +10,7 @@
 #include <memory>
 #include <string>
 
+#include "anruf.h"
 #include "sperre.h"
 #include "ton.h"
 #include "video.h"
@@ -47,6 +48,9 @@ class FlutterWindow : public Win32Window {
 
   // Fuchsbau: Sprachnachrichten
   std::unique_ptr<Ton> ton_;
+
+  // Fuchsbau: Anrufe
+  std::unique_ptr<Anruf> anruf_;
 
   // Fuchsbau: YouTube und TikTok
   std::unique_ptr<Video> video_;

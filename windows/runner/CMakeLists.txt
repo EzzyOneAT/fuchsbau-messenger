@@ -7,6 +7,7 @@ project(runner LANGUAGES CXX)
 #
 # Any new source files that you add to the application should be added here.
 add_executable(${BINARY_NAME} WIN32
+  "anruf.cpp"
   "ersetzen.cpp"
   "flutter_window.cpp"
   "main.cpp"
@@ -38,7 +39,7 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 # dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
 target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib")
-# Fuchsbau: Mikrofon und Lautsprecher (ton.cpp)
+# Fuchsbau: Mikrofon und Lautsprecher (ton.cpp, anruf.cpp)
 target_link_libraries(${BINARY_NAME} PRIVATE "winmm.lib")
 # Fuchsbau: Windows Hello (sperre.cpp)
 target_link_libraries(${BINARY_NAME} PRIVATE "runtimeobject.lib")

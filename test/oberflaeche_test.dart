@@ -6,6 +6,8 @@ import 'dart:io';
 import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fuchsbau_messenger/anruf_seite.dart';
+import 'package:fuchsbau_messenger/anrufgeraet.dart';
 import 'package:fuchsbau_messenger/bausteine.dart';
 import 'package:fuchsbau_messenger/bild_saeubern.dart';
 import 'package:fuchsbau_messenger/bild_seite.dart';
@@ -46,6 +48,8 @@ import 'package:fuchsbau_messenger/verbindung.dart';
 import 'package:fuchsbau_messenger/zweites_geraet_seite.dart';
 import 'package:libsignal/libsignal.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'anruf_hilfe.dart';
 
 const partner = 'FUX-7TQH-34K5-AJRB-6Y92';
 
@@ -1593,6 +1597,112 @@ void _tests() {
     expect(rufe.sublist(2), ['melden Neue Nachricht', 'weg']);
     await stand(5, erlaubt: false); // abgeschaltet
     expect(rufe, hasLength(4));
+  });
+
+  testWidgets('Anrufen und angerufen werden', (tester) async {
+    final ton = FalschesGeraet();
+    final krypto = (await tester.runAsync(() => Krypto.neu(Tresor.imSpeicher())))!;
+    final v = Verbindung(anrufGeraet: ton)..starten(testKonto(krypto), krypto);
+    v.kontakte = const [
+      Kontakt(code: partner, name: 'Anna', online: true, geprueft: true),
+    ];
+    Future<void> ruhig() async {
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    await tester.pumpWidget(MaterialApp(
+      home: KontakteSeite(
+        konto: testKonto(krypto),
+        verbindung: v,
+        onKontoGeaendert: (_) async {},
+        onAbmelden: () async {},
+      ),
+    ));
+    await ruhig();
+    await tester.tap(find.text('Anna'));
+    await ruhig();
+
+    // Ohne Verbindung sagt es die App und ruft nicht an.
+    await tester.tap(find.byTooltip('Anrufen'));
+    await ruhig();
+    expect(find.textContaining('keine Verbindung'), findsOneWidget);
+    expect(ton.rufe, isEmpty);
+
+    v.verbunden = true;
+    await tester.tap(find.byTooltip('Anrufen'));
+    await ruhig();
+    expect(find.text('Ruft an …'), findsOneWidget);
+    expect(find.text('Annehmen'), findsNothing);
+    await tester.tap(find.byIcon(Icons.mic));
+    await tester.pump();
+    expect(v.anrufe.laufend!.stumm, isTrue);
+    expect(find.byIcon(Icons.mic_off), findsOneWidget);
+    // Die Zurück-Taste legt nicht aus Versehen auf.
+    await tester.binding.handlePopRoute();
+    await ruhig();
+    expect(find.text('Ruft an …'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.call_end));
+    await ruhig();
+    expect(find.byType(AnrufSeite), findsNothing);
+    expect(find.byType(ChatSeite), findsOneWidget);
+    expect(ton.rufe.last, 'stopp');
+
+    void klingeln(int nr) => v.anrufe.empfangen(partner, {
+          'was': 'start',
+          'id': '$nr' * 32,
+          'salz': base64Encode(Uint8List(32)),
+        });
+    klingeln(1);
+    await ruhig();
+    expect(find.text('Eingehender Anruf'), findsOneWidget);
+    expect(find.text('Stumm'), findsNothing);
+    await tester.tap(find.byIcon(Icons.call_end));
+    await ruhig();
+    expect(find.byType(AnrufSeite), findsNothing);
+
+    klingeln(2);
+    await ruhig();
+    await tester.tap(find.byIcon(Icons.call));
+    await ruhig();
+    expect(find.text('Verbindet …'), findsOneWidget);
+    expect(ton.rufe.last, 'erlauben');
+    v.anrufe.empfangen(partner, {'was': 'ende', 'id': '2' * 32});
+    await ruhig();
+    expect(find.byType(AnrufSeite), findsNothing);
+
+    // Konto weg, während es klingelt.
+    klingeln(3);
+    await ruhig();
+    await aufhoeren(tester, v);
+    expect(v.anrufe.laufend, isNull);
+  });
+
+  testWidgets('Verspäteter Ton stört den nächsten Anruf nicht', (tester) async {
+    const kanal = MethodChannel('fuchsbau/anruf');
+    final bote = tester.binding.defaultBinaryMessenger;
+    bote.setMockMethodCallHandler(kanal, (_) async => null);
+    addTearDown(() => bote.setMockMethodCallHandler(kanal, null));
+    Future<void> vomGeraet(String was, [Object? wert]) =>
+        bote.handlePlatformMessage(kanal.name,
+            kanal.codec.encodeMethodCall(MethodCall(was, wert)), (_) {});
+
+    final geraet = AnrufGeraet();
+    var gehoert = 0;
+    var abgelehnt = 0;
+    await geraet.starten((ton) => gehoert += ton.length);
+    await vomGeraet('ton', Uint8List(1280));
+    expect(gehoert, 640);
+    await geraet.stopp();
+    await vomGeraet('ton', Uint8List(1280));
+    await vomGeraet('ablehnen');
+    await geraet.klingeln(
+        ton: true, melden: true, ablehnen: () => abgelehnt++);
+    await vomGeraet('ton', Uint8List(1280));
+    expect(abgelehnt, 0);
+    expect(gehoert, 640);
+    await vomGeraet('ablehnen');
+    expect(abgelehnt, 1);
   });
 
   testWidgets('Aufnehmen, anhören, verwerfen: Mikrofon geht immer aus',

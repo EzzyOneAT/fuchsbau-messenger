@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'anruf_seite.dart';
 import 'bausteine.dart';
 import 'chat_seite.dart';
 import 'einstellungen_seite.dart';
@@ -39,10 +40,12 @@ class KontakteSeite extends StatefulWidget {
 
 class _KontakteSeiteState extends State<KontakteSeite> {
   late final StreamSubscription<String> _meldungen;
+  Route<void>? _anrufSeite; // offen, solange es einen Anruf gibt
 
   @override
   void initState() {
     super.initState();
+    widget.verbindung.anrufe.addListener(_anruf);
     _meldungen = widget.verbindung.meldungen.listen(_meldung);
     unawaited(_neues());
   }
@@ -58,7 +61,23 @@ class _KontakteSeiteState extends State<KontakteSeite> {
   @override
   void dispose() {
     _meldungen.cancel();
+    widget.verbindung.anrufe.removeListener(_anruf);
     super.dispose();
+  }
+
+  void _anruf() {
+    final offen = _anrufSeite;
+    final anruf = widget.verbindung.anrufe.laufend;
+    if ((anruf == null) == (offen == null)) return;
+    if (anruf != null) {
+      _anrufSeite = MaterialPageRoute(
+        builder: (_) => AnrufSeite(verbindung: widget.verbindung, anruf: anruf),
+      );
+      Navigator.push(context, _anrufSeite!);
+    } else {
+      _anrufSeite = null;
+      if (offen!.isActive) Navigator.removeRoute(context, offen);
+    }
   }
 
   void _meldung(String text) {

@@ -4,6 +4,8 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import 'anruf.dart';
+import 'anrufgeraet.dart';
 import 'bild_saeubern.dart';
 import 'code.dart';
 import 'dateien.dart';
@@ -32,8 +34,9 @@ import 'verteiler.dart';
 /// Oberfläche „Es hat sich etwas geändert, zeichne dich neu“.
 class Verbindung extends ChangeNotifier {
   /// [uhr] benutzen nur die Tests, um die Zeit vorzuspulen.
-  Verbindung({this._uhr});
+  Verbindung({this._uhr, this._anrufGeraet});
   final DateTime Function()? _uhr;
+  final AnrufGeraet? _anrufGeraet;
 
   /// Diese Nummer schickt der Server, wenn dasselbe Konto
   /// woanders angemeldet wurde.
@@ -213,6 +216,7 @@ class Verbindung extends ChangeNotifier {
         warten: () => _sendeKette,
       );
       postfach.abgleich.faellig = _standSchicken;
+      postfach.anruf = anrufe.empfangen;
     }
     _putzTimer ??= Timer.periodic(const Duration(seconds: 1), (_) => _putzen());
     kontoUnbekannt = false;
@@ -251,6 +255,7 @@ class Verbindung extends ChangeNotifier {
     _putzTimer = null;
     _gesehenTimer?.cancel();
     _gesehenTimer = null;
+    anrufe.abbrechen();
     stoppen();
   }
 
@@ -378,7 +383,7 @@ class Verbindung extends ChangeNotifier {
         case 'name':
           await _nameUebernehmen(paket['name'] as String);
           _antworten.remove('name')?.complete(paket);
-        case 'einladung' || 'sicherung_ok' || 'gekoppelt':
+        case 'einladung' || 'sicherung_ok' || 'gekoppelt' || 'anruf_karte':
           _antworten.remove(paket['typ'])?.complete(paket);
         case 'liste':
           await _listeUebernehmen(paket, krypto, postfach, pflege);
@@ -709,7 +714,10 @@ class Verbindung extends ChangeNotifier {
     if (_imVordergrund == wert) return;
     _imVordergrund = wert;
     // Neu zeichnen: Was jetzt sichtbar ist, wird dabei als gelesen gemeldet.
-    if (wert) notifyListeners();
+    if (wert) {
+      anrufe.verpasste = 0;
+      notifyListeners();
+    }
   }
 
   /// Die Oberfläche meldet: Diese Nachricht steht gerade auf dem Bildschirm.
@@ -1013,6 +1021,7 @@ class Verbindung extends ChangeNotifier {
 
   /// Gilt sofort, auch ohne Verbindung. Der Server erfährt es dann später.
   Future<void> blockieren(String code, String name) async {
+    if (anrufe.laufend?.partner == code) anrufe.auflegen();
     await _postfach?.blockliste.eintragen(code, name);
     kontakte = kontakte.where((k) => k.code != code).toList();
     anfragen = anfragen.where((k) => k.code != code).toList();
@@ -1254,6 +1263,49 @@ class Verbindung extends ChangeNotifier {
       throw const KryptoFehler('Der Server hat keine Schlüssel geschickt.');
     }
     return antwort;
+  }
+
+  // ---------------------------------------------------------------
+  // Anrufe
+  // ---------------------------------------------------------------
+
+  late final anrufe = Anrufe(
+    geraet: _anrufGeraet,
+    schicken: (an, inhalt, gilt) => unawaited(_still(an,
+        (postfach) => postfach.stillSchicken(an, an, inhalt, gilt))),
+    oeffnen: _anrufLeitung,
+    meinGeraet: () => _krypto?.geraet ?? '',
+    melden: _meldungen.add,
+    darfKlingeln: () =>
+        meinStatus.lage != Lage.nichtStoeren &&
+        (_imVordergrund || benachrichtigungen),
+    vorne: () => _imVordergrund,
+  );
+
+  Future<void> anrufen(String code) async {
+    if (verbunden) return anrufe.anrufen(code);
+    _meldungen.add('Gerade keine Verbindung zum Server.');
+  }
+
+  /// Eine zweite Verbindung nur für den Ton. Der Server lässt sie mit einer
+  /// Einmal-Karte herein, auf der nicht steht, wem sie gehört.
+  Future<WebSocket?> _anrufLeitung(String raum, int seite) async {
+    final konto = _konto;
+    if (konto == null || !verbunden) return null;
+    final karte = await _fragen({'typ': 'anruf_karte'}, 'anruf_karte');
+    if (karte == null) return null;
+    try {
+      return await Leitung.oeffnen(konto.adresse, konto.fingerabdruck,
+          gleichGross: true)
+        ..add(jsonEncode({
+          'typ': 'gespraech',
+          'id': raum,
+          'seite': seite,
+          'karte': karte['karte'],
+        }));
+    } on VerbindungsFehler {
+      return null;
+    }
   }
 
   // ---------------------------------------------------------------
