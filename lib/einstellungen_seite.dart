@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'bausteine.dart';
 import 'blockierte_seite.dart';
+import 'datenschutz_seite.dart';
 import 'einladen_seite.dart';
 import 'farben.dart';
 import 'melder.dart';
@@ -10,6 +11,7 @@ import 'modelle.dart';
 import 'neues_anzeige.dart';
 import 'profil_seite.dart';
 import 'quellcode.dart';
+import 'schrift_seite.dart';
 import 'server_seite.dart';
 import 'sicherung_seite.dart';
 import 'sperre.dart';
@@ -264,6 +266,14 @@ class _EinstellungenSeiteState extends State<EinstellungenSeite>
                   value: widget.verbindung.sperreAktiv,
                   onChanged: _sperre,
                 ),
+                ListTile(
+                  leading: const Icon(Icons.format_size),
+                  title: const Text('Schriftgröße'),
+                  subtitle: Text(widget.verbindung.schrift.text),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () =>
+                      _oeffnen(SchriftSeite(verbindung: widget.verbindung)),
+                ),
                 if (_akkuFrei == false && widget.verbindung.benachrichtigungen)
                   const ListTile(
                     leading: Icon(Icons.battery_alert, color: Farben.fuchs),
@@ -293,6 +303,13 @@ class _EinstellungenSeiteState extends State<EinstellungenSeite>
                   ),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: _server,
+                ),
+                ListTile(
+                  leading: const Icon(Icons.privacy_tip_outlined),
+                  title: const Text('Datenschutz'),
+                  subtitle: const Text('Was gespeichert wird und was nicht'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => _oeffnen(const DatenschutzSeite()),
                 ),
                 ListTile(
                   leading: const Icon(Icons.code),

@@ -136,6 +136,13 @@ Was sie NICHT verbirgt: Der Server sieht Namen, Codes, Uhrzeiten, die
 Löschfrist und wer mit wem schreibt. Und sie hilft nicht, wenn das Handy selbst verseucht ist.
 Kein Fachmann hat dieses Projekt bisher geprüft.
 
+## Datenschutz
+
+Der Hinweis für die Nutzer steht in `lib/datenschutz_seite.dart` und ist auch
+schon vor dem Anlegen eines Kontos lesbar. Speichert der Server etwas Neues,
+schlägt ein Test an, bis es dort erklärt ist. Wer einen eigenen Server betreibt,
+trägt dort sich selbst und seine E-Mail-Adresse ein.
+
 ## Lizenz
 
 Der ganze Fuchsbau Messenger steht unter der AGPL-3.0 (siehe `LICENSE`), weil

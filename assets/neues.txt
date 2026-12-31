@@ -1,3 +1,10 @@
+# 0.12.2
+Neu
+- Schriftgröße: Einstellungen → Schriftgröße, mit Vorschau. Sie gilt für die ganze App auf diesem Gerät.
+- Datenschutz: In den Einstellungen und schon vor dem Anlegen eines Kontos steht, was der Server speichert und was nicht.
+Behoben
+- Ein Rechtschreibfehler in leeren Chats.
+
 # 0.12.1
 Neu
 - Videos von Facebook und Reels von Instagram laufen jetzt auch in der App, ohne Konto dort. Private Videos gehen nicht.

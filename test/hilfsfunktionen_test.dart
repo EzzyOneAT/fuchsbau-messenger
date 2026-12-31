@@ -531,6 +531,40 @@ void main() {
     }
   });
 
+  test('Datenschutzhinweis: Speichert der Server etwas Neues?', () {
+    // Kommt hier eine Tabelle oder Spalte dazu, muss sie zuerst in
+    // lib/datenschutz_seite.dart erklärt werden.
+    final server = File('server/messenger_server.py').readAsStringSync();
+    final tabellen = {
+      for (final m in RegExp(r'CREATE TABLE IF NOT EXISTS (\w+) \((.*?)\);', dotAll: true)
+          .allMatches(server))
+        m[1]!: [
+          for (final s in RegExp(r'(\w+) (?:TEXT|INTEGER|REAL)').allMatches(m[2]!)) s[1],
+        ].join(' '),
+    };
+    expect(tabellen, {
+      'konten': 'code geheim_hash name identitaet reg_id versteht',
+      'zweite': 'code geheim_hash reg_id',
+      'schluessel': 'code sorte id daten',
+      'anfragen': 'von an',
+      'kontakte': 'code freund',
+      'briefe': 'nr von an id art inhalt ablauf',
+      'gruppen': 'id chef nr',
+      'mitglieder': 'gruppe code stand',
+      'anhaenge': 'nr von id stuecke ablauf',
+      'abholer': 'nr an',
+      'einladungen': 'hash ablauf chef von',
+      'chefs': 'code',
+      'blockiert': 'wer wen',
+      'sicherungen': 'code hash',
+    });
+    expect('CREATE TABLE'.allMatches(server), hasLength(tabellen.length));
+    // Die Fristen, die im Hinweis stehen.
+    expect(server, contains('\nTAG = 24 * 60 * 60\n'));
+    expect(server, contains('\nMAX_FRIST = TAG '));
+    expect(server, contains('\nEINLADUNG_GILT = 7 * 24 * 60 * 60\n'));
+  });
+
   test('Neuigkeiten: lesen und nur zeigen, was man noch nicht kennt', () {
     final alle = neuesLesen('# 0.3\r\nNeu\r\n- A\r\n- B\r\n\r\n# 0.2\r\n- C # 1\r\n# 0.1\r\n- D');
     expect([for (final n in alle) n.version], ['0.3', '0.2', '0.1']);

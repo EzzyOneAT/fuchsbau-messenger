@@ -17,6 +17,7 @@ import 'package:fuchsbau_messenger/blockierte_seite.dart';
 import 'package:fuchsbau_messenger/chat_seite.dart';
 import 'package:fuchsbau_messenger/dateien.dart';
 import 'package:fuchsbau_messenger/dokument.dart';
+import 'package:fuchsbau_messenger/datenschutz_seite.dart';
 import 'package:fuchsbau_messenger/einladen_seite.dart';
 import 'package:fuchsbau_messenger/einstellungen_seite.dart';
 import 'package:fuchsbau_messenger/farben.dart';
@@ -33,6 +34,7 @@ import 'package:fuchsbau_messenger/nachricht.dart';
 import 'package:fuchsbau_messenger/neues.dart';
 import 'package:fuchsbau_messenger/profil_seite.dart';
 import 'package:fuchsbau_messenger/profilbilder.dart';
+import 'package:fuchsbau_messenger/schrift_seite.dart';
 import 'package:fuchsbau_messenger/server_seite.dart';
 import 'package:fuchsbau_messenger/sicherung_seite.dart';
 import 'package:fuchsbau_messenger/sperre.dart';
@@ -467,6 +469,8 @@ void _tests() {
           onKontoGeaendert: (_) => nichts(),
           onAbmelden: nichts,
         ),
+    'schrift': (v) => SchriftSeite(verbindung: v),
+    'datenschutz': (_) => const DatenschutzSeite(),
     'profil': (v) => ProfilSeite(konto: konto, verbindung: v),
     'profil_neu': (v) => ProfilSeite(konto: konto, verbindung: v),
     'status': (v) => StatusSeite(verbindung: v),

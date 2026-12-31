@@ -21,6 +21,7 @@ import 'link.dart';
 import 'modelle.dart';
 import 'nachricht.dart';
 import 'postfach.dart';
+import 'schrift.dart';
 import 'sicherung.dart';
 import 'status.dart';
 import 'stickersammlung.dart';
@@ -45,6 +46,7 @@ class Verbindung extends ChangeNotifier {
   static const _benachrichtigungAus = 'einstellung/benachrichtigung_aus';
   static const _sperreAn = 'einstellung/sperre_an';
   static const _neuesGesehen = 'einstellung/neues_gesehen';
+  static const _schrift = 'einstellung/schrift';
 
   Konto? _konto;
   Krypto? _krypto;
@@ -775,26 +777,34 @@ class Verbindung extends ChangeNotifier {
   bool get sperreAktiv => _gesetzt(_sperreAn);
   Future<void> sperreSetzen(bool wert) => _setzen(_sperreAn, wert);
 
+  /// Nur für dieses Gerät. Ohne Konto gilt die normale Größe.
+  Schrift get schrift {
+    final bytes = _krypto?.tresor.lesen(_schrift);
+    final name = bytes == null ? null : utf8.decode(bytes);
+    return Schrift.values.asNameMap()[name] ?? Schrift.normal;
+  }
+
+  Future<void> schriftSetzen(Schrift wert) => _schreiben(_schrift, wert.name);
+
   /// Bis zu welcher Version kennt der Nutzer die Neuigkeiten?
   String? get neuesGesehen {
     final bytes = _krypto?.tresor.lesen(_neuesGesehen);
     return bytes == null ? null : utf8.decode(bytes);
   }
 
-  Future<void> neuesGesehenSetzen(String version) async {
-    final tresor = _krypto?.tresor;
-    await tresor?.transaktion(
-      () async => tresor.schreiben(_neuesGesehen, utf8.encode(version)),
-    );
-  }
+  Future<void> neuesGesehenSetzen(String version) =>
+      _schreiben(_neuesGesehen, version);
 
   bool _gesetzt(String name) => _krypto?.tresor.lesen(name) != null;
 
-  Future<void> _setzen(String name, bool wert) async {
+  Future<void> _setzen(String name, bool wert) =>
+      _schreiben(name, wert ? 'ja' : null);
+
+  Future<void> _schreiben(String name, String? wert) async {
     final tresor = _krypto?.tresor;
     if (tresor == null) return;
     await tresor.transaktion(() async {
-      tresor.schreiben(name, wert ? Uint8List.fromList([1]) : null);
+      tresor.schreiben(name, wert == null ? null : utf8.encode(wert));
     });
     notifyListeners();
   }

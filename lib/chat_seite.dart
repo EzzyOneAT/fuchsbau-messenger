@@ -717,7 +717,8 @@ class _ChatSeiteState extends State<ChatSeite> {
       );
 
   Widget _leer() {
-    final wer = _gruppe == null ? 'ihr beide' : 'die Mitglieder';
+    final wer =
+        _gruppe == null ? 'könnt nur ihr beide' : 'können nur die Mitglieder';
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(40),
@@ -726,7 +727,7 @@ class _ChatSeiteState extends State<ChatSeite> {
             const Fuchs(breite: 88),
             const SizedBox(height: 24),
             Text(
-              'Hier steht gerade nichts. Was ihr schreibt, können nur $wer '
+              'Hier steht gerade nichts. Was ihr schreibt, $wer '
               'lesen, und es löscht sich von selbst.',
               textAlign: TextAlign.center,
               style: const TextStyle(color: Farben.leise),

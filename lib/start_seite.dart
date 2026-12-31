@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'code.dart';
+import 'datenschutz_seite.dart';
 import 'farben.dart';
 import 'koppeln_seite.dart';
 import 'koppelung.dart';
@@ -221,6 +222,13 @@ class _StartSeiteState extends State<StartSeite> {
             TextButton(
               onPressed: _laedt ? null : _koppeln,
               child: const Text('Mit meinem Handy koppeln'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(builder: (_) => const DatenschutzSeite()),
+              ),
+              child: const Text('Datenschutz'),
             ),
           ],
         ),

@@ -16,7 +16,9 @@ import 'package:fuchsbau_messenger/chat_seite.dart';
 import 'package:fuchsbau_messenger/code.dart';
 import 'package:fuchsbau_messenger/dateien.dart';
 import 'package:fuchsbau_messenger/dokument.dart';
+import 'package:fuchsbau_messenger/datenschutz_seite.dart';
 import 'package:fuchsbau_messenger/einstellungen_seite.dart';
+import 'package:fuchsbau_messenger/schrift.dart';
 import 'package:fuchsbau_messenger/frist.dart';
 import 'package:fuchsbau_messenger/gruppe.dart';
 import 'package:fuchsbau_messenger/koppeln_seite.dart';
@@ -354,6 +356,95 @@ void _tests() {
     await aufhoeren(tester, v);
   });
 
+  testWidgets('Leerer Chat: wer ihn lesen kann', (tester) async {
+    final krypto = (await tester.runAsync(() => Krypto.neu(Tresor.imSpeicher())))!;
+    final v = _MitKontakt()..starten(testKonto(krypto), krypto);
+    await tester.pumpWidget(
+      MaterialApp(home: ChatSeite(verbindung: v, partner: partner)),
+    );
+    await warten(tester);
+    expect(find.textContaining('könnt nur ihr beide lesen'), findsOneWidget);
+    await aufhoeren(tester, v);
+  });
+
+  testWidgets('Schriftgröße: wählen, gilt überall und bleibt', (tester) async {
+    final krypto = (await tester.runAsync(() => Krypto.neu(Tresor.imSpeicher())))!;
+    final konto = testKonto(krypto);
+    final v = Verbindung()..starten(konto, krypto);
+    final schrift = ValueNotifier(v.schrift);
+    v.addListener(() => schrift.value = v.schrift);
+    await tester.pumpWidget(MaterialApp(
+      builder: (_, app) => SchriftSchicht(schrift: schrift, child: app!),
+      home: EinstellungenSeite(
+        konto: konto,
+        verbindung: v,
+        onKontoGeaendert: (_) async {},
+        onAbmelden: () async {},
+      ),
+    ));
+    double hoehe(String text) => tester.getSize(find.text(text)).height;
+    final vorher = hoehe('Einstellungen');
+    await tester.scrollUntilVisible(find.text('Schriftgröße'), 100);
+    expect(find.text('Normal'), findsOneWidget);
+    await tester.tap(find.text('Schriftgröße'));
+    await tester.pumpAndSettle();
+    await tester.tapAt(tester.getTopRight(find.byType(Slider)) + const Offset(-25, 20));
+    await warten(tester);
+    await tester.pumpAndSettle();
+    expect(find.text('Sehr groß'), findsOneWidget);
+    expect(v.schrift, Schrift.sehrGross);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Sehr groß'), findsOneWidget);
+    expect(hoehe('Einstellungen'), greaterThan(vorher * 1.2));
+    // Auch nach einem Neustart.
+    final danach = Verbindung()..starten(konto, krypto);
+    expect(danach.schrift, Schrift.sehrGross);
+    danach.allesVergessen();
+    expect(danach.schrift, Schrift.normal);
+    danach.beenden();
+    await aufhoeren(tester, v);
+  });
+
+  test('Schriftgröße: höchstens doppelt, außer das Gerät will mehr', () {
+    double mal(Schrift s, double geraet) =>
+        s.anwenden(TextScaler.linear(geraet)).scale(10) / 10;
+    expect(mal(Schrift.normal, 1.3), closeTo(1.3, 0.001));
+    expect(mal(Schrift.gross, 1), closeTo(1.3, 0.001));
+    expect(mal(Schrift.klein, 2), closeTo(1.7, 0.001));
+    expect(mal(Schrift.sehrGross, 1.8), closeTo(2, 0.001));
+    expect(mal(Schrift.sehrGross, 3), closeTo(3, 0.001));
+  });
+
+  testWidgets('Datenschutz: schon vor dem Konto lesbar', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: StartSeite(
+        onAnlegen: (_, _, _, _) async {},
+        onZurueckholen: (_, _) async {},
+        onKoppeln: (_) async {},
+      ),
+    ));
+    await tester.ensureVisible(find.text('Datenschutz'));
+    await tester.tap(find.text('Datenschutz'));
+    await tester.pumpAndSettle();
+    expect(find.text('Was der Server speichert'), findsOneWidget);
+    String? kopiert;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform, (aufruf) async {
+      if (aufruf.method == 'Clipboard.setData') {
+        kopiert = (aufruf.arguments as Map)['text'] as String;
+      }
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, null));
+    await tester.scrollUntilVisible(find.text(DatenschutzSeite.kontakt), 300);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(DatenschutzSeite.kontakt));
+    await tester.pump();
+    expect(kopiert, 'fuchsbau.chat@gmail.com');
+  });
+
   testWidgets('Eingefügte Einladung füllt alle Felder', (tester) async {
     (Uri, String, String, String)? angelegt;
     await tester.pumpWidget(MaterialApp(
@@ -572,6 +663,8 @@ void _tests() {
 
     // Ohne Browser wird die Adresse kopiert.
     await tester.scrollUntilVisible(find.text('Quellcode'), 100);
+    await tester.ensureVisible(find.text('Quellcode'));
+    await tester.pump();
     await tester.tap(find.text('Quellcode'));
     await warten(tester);
     expect(find.textContaining('Adresse ist kopiert'), findsOneWidget);
