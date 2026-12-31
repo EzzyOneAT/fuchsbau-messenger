@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Unter diesem Namen fasst Android die Fenster der App zusammen. Vor
+         Android 11 bleibt er leer: Dort koennte sich sonst eine boese App unter
+         demselben Namen vor unsere schieben ("StrandHogg"). -->
+    <string name="aufgabe" translatable="false"></string>
+</resources>

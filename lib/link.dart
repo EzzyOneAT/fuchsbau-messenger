@@ -4,7 +4,8 @@ import 'dart:io';
 // Säubert Links, bevor sie das Gerät verlassen. Ohne Flutter, weil auch der
 // Testfuchs das benutzt.
 
-String linksKuerzen(String text) => tiktokKuerzen(youtubeKuerzen(text));
+String linksKuerzen(String text) => instagramKuerzen(
+    facebookKuerzen(tiktokKuerzen(youtubeKuerzen(text))));
 
 /// YouTube hängt an geteilte Links eine Kennung („?si=…“). Daran kann es
 /// erkennen, von welchem Konto der Link stammt. Darum bleibt hier nur übrig,
@@ -45,52 +46,124 @@ final tiktokLink = RegExp(
   caseSensitive: false,
 );
 
-// Das kommt beim Teilen aus der TikTok-App heraus.
-final _kurzlink = RegExp(
-  r'(?<![\w.@/-])(?:https?://)?'
-  r'(?:(?:vm|vt)\.tiktok\.com/|(?:(?:www|m)\.)?tiktok\.com/t/)'
-  r'([A-Za-z0-9]{5,20})(?![A-Za-z0-9])/?(?:\?[^\s<>"]*)?',
-  caseSensitive: false,
-);
-
 /// TikTok hängt an geteilte Links Kennungen („?_t=…“). Es bleibt nur übrig,
 /// von wem das Video ist und welche Nummer es hat.
 String tiktokKuerzen(String text) => text.replaceAllMapped(tiktokLink, (m) {
-      // Ein Punkt oder eine Klammer am Ende gehört zum Satz.
-      final ende = RegExp(r'[^A-Za-z0-9_=/-]+$').stringMatch(m[3]!) ?? '';
-      return 'https://www.tiktok.com/@${m[1] ?? ''}/video/${m[2]}$ende';
+      return 'https://www.tiktok.com/@${m[1] ?? ''}/video/${m[2]}'
+          '${_satzende(m[3]!)}';
     });
 
-/// Ein Kurzlink wird für jedes Teilen neu erzeugt. TikTok weiß also, von wem
-/// er stammt. Darum fragen wir VOR dem Verschicken nach, wohin er führt, und
-/// verschicken nur den sauberen Link. Klappt das nicht, bleibt er stehen.
-Future<String> tiktokAufloesen(
+/// Ein Punkt oder eine Klammer am Ende gehört zum Satz, nicht zum Link.
+String _satzende(String rest) =>
+    RegExp(r'[^A-Za-z0-9_=/-]+$').stringMatch(rest) ?? '';
+
+/// Der Link zu einem Facebook-Video: Art, Nummer, Rest.
+final facebookLink = RegExp(
+  r'(?<![\w.@/-])(?:https?://)?(?:(?:www|m|web|mbasic)\.)?facebook\.com/'
+  r'(reels?/|(?:watch/?|video\.php)\?(?:[^\s<>"#]{0,200}&)?v=|'
+  r'[\w.%-]{1,80}/videos/(?:[\w.%-]{1,150}/)?)'
+  r'(\d{8,20})(?!\d)([^\s<>"]*)',
+  caseSensitive: false,
+);
+
+/// Ein Reel ist fast immer hochkant, ein anderes Video meistens quer.
+bool istReel(Match facebook) =>
+    facebook[1]!.toLowerCase().startsWith('reel');
+
+/// Es bleibt nur die Nummer des Videos, ohne „?mibextid=…“ und Ähnliches.
+String facebookKuerzen(String text) => text.replaceAllMapped(facebookLink, (m) {
+      final art = istReel(m) ? 'reel/' : 'watch/?v=';
+      return 'https://www.facebook.com/$art${m[2]}${_satzende(m[3]!)}';
+    });
+
+/// Der Link zu einem Beitrag auf Instagram: Art, Nummer, Rest.
+final instagramLink = RegExp(
+  r'(?<![\w.@/-])(?:https?://)?(?:(?:www|m)\.)?instagram\.com/'
+  r'(?:(?!share/)[\w.]{1,40}/)?(reels?|p|tv)/([A-Za-z0-9_-]{8,40})(?![A-Za-z0-9_-])'
+  r'([^\s<>"]*)',
+  caseSensitive: false,
+);
+
+/// Instagram hängt mit „?igsh=…“ an, wer den Link geteilt hat.
+String instagramKuerzen(String text) =>
+    text.replaceAllMapped(instagramLink, (m) {
+      final art = m[1]!.toLowerCase() == 'p' ? 'p' : 'reel';
+      return 'https://www.instagram.com/$art/${m[2]}/${_satzende(m[3]!)}';
+    });
+
+/// Ein Dienst, dessen Teilen-Knopf Kurzlinks erzeugt.
+class _Kurzlink {
+  _Kurzlink(this.dienst, this.hosts, String adresse, this.ziel)
+      : muster = RegExp(
+          '(?<![\\w.@/-])(?:https?://)?(?:$adresse)'
+          r'([A-Za-z0-9_-]{5,24})(?![A-Za-z0-9_-])/?(?:\?[^\s<>"]*)?',
+          caseSensitive: false,
+        );
+
+  final String dienst;
+  final List<String> hosts; // Nur dort fragen wir nach.
+  final RegExp muster;
+  final RegExp ziel;
+}
+
+final _kurzlinks = [
+  _Kurzlink(
+    'TikTok',
+    ['tiktok.com'],
+    r'(?:vm|vt)\.tiktok\.com/|(?:(?:www|m)\.)?tiktok\.com/t/',
+    tiktokLink,
+  ),
+  _Kurzlink(
+    'Facebook',
+    ['facebook.com', 'fb.watch'],
+    r'fb\.watch/|(?:(?:www|m|web)\.)?facebook\.com/share/[rv]/',
+    facebookLink,
+  ),
+  _Kurzlink(
+    'Instagram',
+    ['instagram.com'],
+    r'(?:www\.)?instagram\.com/share/(?:reels?/|p/)?',
+    instagramLink,
+  ),
+];
+
+/// Ein Kurzlink wird für jedes Teilen neu erzeugt. Der Dienst weiß also, von
+/// wem er stammt. Darum fragen wir VOR dem Verschicken nach, wohin er führt,
+/// und verschicken nur den sauberen Link. Klappt das nicht, bleibt er stehen.
+Future<String> kurzlinksAufloesen(
   String text, {
   Future<Uri?> Function(Uri) umleitung = _umleitung,
 }) async {
   var neu = text;
-  for (final m in _kurzlink.allMatches(text).take(3)) {
-    final pfad = m[0]!.replaceFirst(RegExp('^https?://', caseSensitive: false), '');
-    Uri? ziel = Uri.parse('https://${pfad.split('?').first}');
-    for (var i = 0; i < 4 && ziel != null; i++) {
-      final sauber = tiktokLink.firstMatch('$ziel');
-      if (sauber != null) {
-        neu = neu.replaceFirst(m[0]!, tiktokKuerzen(sauber[0]!));
-        break;
-      }
-      ziel = await umleitung(ziel);
-      final host = ziel?.host ?? '';
-      // Nirgendwo anders hin als zu TikTok, und nur mit TLS.
-      if (ziel?.scheme != 'https' ||
-          !(host == 'tiktok.com' || host.endsWith('.tiktok.com'))) {
-        ziel = null;
+  var fragen = 3; // pro Nachricht
+  for (final kurz in _kurzlinks) {
+    for (final m in kurz.muster.allMatches(text)) {
+      if (fragen-- == 0) return neu;
+      final pfad =
+          m[0]!.replaceFirst(RegExp('^https?://', caseSensitive: false), '');
+      Uri? ziel = Uri.parse('https://${pfad.split('?').first}');
+      for (var i = 0; i < 4 && ziel != null; i++) {
+        final sauber = kurz.ziel.firstMatch('$ziel');
+        if (sauber != null) {
+          neu = neu.replaceFirst(m[0]!, linksKuerzen(sauber[0]!));
+          break;
+        }
+        ziel = await umleitung(ziel);
+        final host = ziel?.host ?? '';
+        // Nirgendwo anders hin als zum selben Dienst, und nur mit TLS.
+        if (ziel?.scheme != 'https' ||
+            !kurz.hosts.any((h) => host == h || host.endsWith('.$h'))) {
+          ziel = null;
+        }
       }
     }
   }
   return neu;
 }
 
-bool hatTiktokKurzlink(String text) => _kurzlink.hasMatch(text);
+/// Von welchem Dienst ein Kurzlink im Text ist, oder null.
+String? kurzlinkVon(String text) =>
+    _kurzlinks.where((k) => k.muster.hasMatch(text)).firstOrNull?.dienst;
 
 /// Fragt nur nach der Adresse (HEAD) und lädt keine Seite.
 Future<Uri?> _umleitung(Uri von) async {

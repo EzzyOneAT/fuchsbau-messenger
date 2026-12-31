@@ -99,6 +99,12 @@ Grenzen: Wer den Server übernimmt, sieht Namen, Codes und wer mit wem schreibt,
 aber keine Inhalte. Geht `/var/lib/fuchsbau-chat/tls` verloren, bekommt der
 Server einen neuen Code.
 
+Gegen Angriffe von außen: Der Server spricht nur TLS 1.3 und lässt nur Geräte
+mit Konto oder gültiger Einladung herein. Von jeder Adresse nimmt er höchstens 50
+Verbindungen an, 10 davon ohne Anmeldung. Wer 10 Sekunden lang nichts sagt,
+fliegt hinaus. Gegen einen Angriff von tausenden Rechnern gleichzeitig hilft das
+nicht, dafür ist der Anbieter des Servers zuständig.
+
 ## Benachrichtigungen
 
 Ohne Google-Dienste: Die App bleibt unter Android mit einem kleinen Dienst im
@@ -403,7 +409,7 @@ selbst eine veränderte App baut oder ein manipuliertes Handy benutzt, kann den
 Schutz abschalten. Er hilft also nur bei Leuten, die sich an die normale App
 halten.
 
-## YouTube und TikTok
+## YouTube, TikTok, Facebook und Instagram
 
 - Steht ein YouTube-Link in einer Nachricht, erscheint darunter „Video
   ansehen“. Vor dem Antippen wird nichts geladen, auch kein Vorschaubild.
@@ -420,14 +426,18 @@ halten.
   und gibt seinen Speicher frei.
 - Windows benutzt dafür WebView2 von Microsoft. Ab Windows 11 ist es dabei.
 
-TikTok funktioniert genauso (`tiktok.dart`, `link.dart`). Einen Unterschied gibt es: Der
-Teilen-Knopf dort erzeugt Kurzlinks (`vm.tiktok.com/…`), und die sind für jedes
-Teilen anders. TikTok kann also sehen, von wem sie stammen. Darum fragt die App
-VOR dem Senden bei TikTok nach, wohin der Link führt, und verschickt nur die
-saubere Adresse des Videos. Antwortet TikTok nicht, geht der Link so hinaus, wie
-er war, und die App sagt es dazu.
+TikTok, Facebook und Instagram funktionieren genauso (`tiktok.dart`,
+`meta.dart`, `link.dart`). Einen Unterschied gibt es: Der Teilen-Knopf dort
+erzeugt oft Kurzlinks (`vm.tiktok.com/…`, `facebook.com/share/r/…`, `fb.watch/…`),
+und die sind für jedes Teilen anders. Der Dienst kann also sehen, von wem sie
+stammen. Darum fragt die App VOR dem Senden bei ihm nach, wohin der Link führt,
+und verschickt nur die saubere Adresse des Videos. Antwortet er nicht, geht der
+Link so hinaus, wie er war, und die App sagt es dazu.
 
-Grenzen: Beim Abspielen sieht YouTube oder TikTok deine IP-Adresse, welches Video du
+- Facebook und Instagram: nur öffentliche Videos. Manche Reels gibt Instagram
+  nur auf der eigenen Seite frei. Dann steht das im Player.
+
+Grenzen: Beim Abspielen sieht der Dienst deine IP-Adresse, welches Video du
 ansiehst und dass es aus dieser App kommt. Dein Server erfährt nichts davon.
 Manche Videos sperrt YouTube für fremde Apps.
 

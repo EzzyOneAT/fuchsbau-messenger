@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Mit Namen steht die App nur einmal in der Uebersicht. -->
+    <string name="aufgabe" translatable="false">io.github.ezzyoneat.fuchsbau_messenger</string>
+</resources>

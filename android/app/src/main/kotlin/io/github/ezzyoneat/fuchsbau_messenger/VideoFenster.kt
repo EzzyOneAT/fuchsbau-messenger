@@ -38,7 +38,8 @@ import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 
 /**
- * Spielt ein Video von YouTube oder TikTok fuer lib/video.dart ab.
+ * Spielt ein Video von YouTube, TikTok, Facebook oder Instagram fuer
+ * lib/video.dart ab.
  *
  * Laeuft in einem EIGENEN Prozess (siehe Manifest). Selbst wenn eine Webseite
  * dort etwas anstellt, liegen Schluessel und Chats nicht in ihrem Speicher.

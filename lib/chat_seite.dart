@@ -806,7 +806,7 @@ class _ChatSeiteState extends State<ChatSeite> {
     );
   }
 
-  /// Erst beim Antippen wird etwas geladen. Vorher erfährt YouTube oder TikTok
+  /// Erst beim Antippen wird etwas geladen. Vorher erfährt der Dienst
   /// nichts.
   Widget _video(Video video) {
     return Padding(

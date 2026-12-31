@@ -77,6 +77,7 @@ RestartSec=5
 MemoryMax=400M
 CPUQuota=60%
 TasksMax=50
+LimitNOFILE=16384
 Nice=5
 
 # Eingesperrt: sieht und darf nur, was er braucht

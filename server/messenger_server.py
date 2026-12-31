@@ -53,7 +53,7 @@ import tarfile
 import tempfile
 import time
 from collections import Counter, defaultdict, deque
-from contextlib import closing
+from contextlib import AsyncExitStack, closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import NamedTuple
@@ -82,6 +82,7 @@ MAX_INHALT = 16_000     # Laenge einer verschluesselten Nachricht (Base64)
 MAX_PAKET = 64 * 1024   # groesstes Paket (Schluessel sind lang)
 MAX_VORRAT = 50         # Einmal-Schluessel pro Konto und Sorte
 MAX_KONTEN = 200
+MAX_LEITUNGEN = 50      # pro Adresse, schon vor der Verschluesselung
 MAX_UNBEKANNTE = 10     # Verbindungen pro Adresse, die noch nicht angemeldet sind
 EINLADUNG_GILT = 7 * 24 * 60 * 60
 MAX_EINLADUNGEN = int(os.environ.get("FUCHSBAU_MAX_EINLADUNGEN", 10))  # offene pro Konto, auch pro Minute
@@ -141,6 +142,7 @@ WOANDERS_ANGEMELDET = 4000  # eigene Nummer fuer "Verbindung ersetzt"
 
 online = {}  # Geraet -> Verbindung
 koppler = {}  # Kennung -> Future, das auf das Konto wartet
+leitungen = Counter()  # Adresse -> offene Verbindungen, nur im Arbeitsspeicher
 karten = {}  # Eintrittskarte fuer einen Anruf -> gilt bis. Fuer wen, steht NICHT dabei.
 gespraeche = {}  # Zufallsnummer -> [Verbindung oder None, Verbindung oder None]
 zeiten = defaultdict(deque)  # fuer die Begrenzungen pro Minute
@@ -1372,9 +1374,9 @@ def versteht_merken(code, wert):
             db.execute("UPDATE konten SET versteht = 1 WHERE code = ?", (code,))
 
 
-def herkunft(verbindung):
+def herkunft(gegenueber):
     """Die Adresse des Gegenuebers. Bei IPv6 gehoert jedem ein ganzer /64-Block."""
-    adresse = ipaddress.ip_address(verbindung.remote_address[0].split("%")[0])
+    adresse = ipaddress.ip_address(gegenueber[0].split("%")[0])
     if adresse.version == 6:
         return adresse.ipv4_mapped or ipaddress.ip_network((adresse, 64), strict=False)
     return adresse
@@ -1383,7 +1385,7 @@ def herkunft(verbindung):
 async def verbindung_bearbeiten(verbindung):
     """Laeuft einmal fuer JEDES verbundene Geraet."""
     geraet = None
-    woher = herkunft(verbindung)
+    woher = herkunft(verbindung.remote_address)
     if unbekannte[woher] >= MAX_UNBEKANNTE:
         return
     try:
@@ -1526,18 +1528,74 @@ def start_anzeigen(server_code):
         einladung_zeigen(f"{wlan[0]}:{PORT}", server_code, einladung_erzeugen(chef=True))
 
 
+# --- Die Tuer ------------------------------------------------------------
+class Leitung(socket.socket):
+    """Eine angenommene Verbindung. Zaehlt sich beim Schliessen selbst ab."""
+    woher = None
+
+    def close(self):
+        if self.woher is not None:
+            leitungen[self.woher] -= 1
+            if not leitungen[self.woher]:
+                del leitungen[self.woher]
+            self.woher = None
+        super().close()
+
+
+class Tuer(socket.socket):
+    """Laesst von jeder Adresse nur MAX_LEITUNGEN herein.
+
+    Sonst koennte ein Fremder tausende Verbindungen oeffnen, nichts sagen und
+    damit alle anderen aussperren. Unter Windows zaehlt das nicht mit, dort
+    laeuft der Server nur zum Testen.
+    """
+
+    def accept(self):
+        neu, gegenueber = super().accept()
+        woher = herkunft(gegenueber)
+        if leitungen[woher] >= MAX_LEITUNGEN:
+            neu.close()
+            raise BlockingIOError  # Fuer asyncio heisst das: gerade niemand da.
+        leitung = Leitung(neu.family, neu.type, neu.proto, neu.detach())
+        leitung.woher = woher
+        leitungen[woher] += 1
+        return leitung, gegenueber
+
+
+def tueren():
+    """Eine Tuer fuer IPv4, und mit HOST=None auch eine fuer IPv6."""
+    for art, typ, protokoll, _, adresse in socket.getaddrinfo(
+            HOST, PORT, type=socket.SOCK_STREAM, flags=socket.AI_PASSIVE):
+        try:
+            # Ohne |protokoll| wuerde asyncio kleine Pakete verzoegern.
+            tuer = Tuer(art, typ, protokoll)
+            if os.name != "nt":
+                tuer.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            if art == socket.AF_INET6:
+                tuer.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+            tuer.bind(adresse)
+        except OSError:
+            if art == socket.AF_INET6:
+                continue  # Der Rechner kann kein IPv6. IPv4 reicht auch.
+            raise
+        yield tuer
+
+
 async def main():
     datenbank_oeffnen()
     DATEI_ORDNER.mkdir(parents=True, exist_ok=True)
     dateien_abgleichen()
     tls, server_code = tls_laden()
     putzer = asyncio.create_task(putzen())
-    # origins=[None]: Webseiten im Browser duerfen sich nicht verbinden.
-    async with serve(
-        verbindung_bearbeiten, HOST, PORT, ssl=tls, max_size=MAX_PAKET, origins=[None],
-        # Ein schlafendes Handy antwortet langsam. Darum etwas Geduld.
-        ping_interval=30, ping_timeout=60,
-    ):
+    async with AsyncExitStack() as offen:
+        for tuer in tueren():
+            await offen.enter_async_context(serve(
+                verbindung_bearbeiten, sock=tuer, ssl=tls, max_size=MAX_PAKET,
+                # Webseiten im Browser duerfen sich nicht verbinden.
+                origins=[None],
+                # Ein schlafendes Handy antwortet langsam. Darum etwas Geduld.
+                ping_interval=30, ping_timeout=60,
+            ))
         start_anzeigen(server_code)
         print("\nBeenden mit Strg + C\n")
         await putzer  # laeuft fuer immer

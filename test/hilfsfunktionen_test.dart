@@ -9,6 +9,7 @@ import 'package:fuchsbau_messenger/frist.dart';
 import 'package:fuchsbau_messenger/link.dart';
 import 'package:fuchsbau_messenger/krypto/code_bindung.dart';
 import 'package:fuchsbau_messenger/melder.dart';
+import 'package:fuchsbau_messenger/meta.dart';
 import 'package:fuchsbau_messenger/nachricht.dart';
 import 'package:fuchsbau_messenger/neues.dart';
 import 'package:fuchsbau_messenger/tiktok.dart';
@@ -305,7 +306,7 @@ void main() {
     final gefragt = <String>[];
     Future<String> loese(String text, Map<String, String> netz) {
       gefragt.clear();
-      return tiktokAufloesen(text, umleitung: (uri) async {
+      return kurzlinksAufloesen(text, umleitung: (uri) async {
         gefragt.add('$uri');
         final weiter = netz['$uri'];
         return weiter == null ? null : uri.resolve(weiter);
@@ -345,9 +346,189 @@ void main() {
     expect(gefragt, hasLength(3));
     final uhr = Stopwatch()..start();
     tiktokKuerzen('tiktok.com/@${'a' * 20000}');
-    hatTiktokKurzlink('${'https://' * 5000}vm.tiktok.com/');
+    kurzlinkVon('${'https://' * 5000}vm.tiktok.com/');
     TiktokVideo.finden('${'tiktok.com/@a/video/' * 5000}1');
     expect(uhr.elapsedMilliseconds, lessThan(1000));
+  });
+
+  test('Facebook: findet Videos, und nur die Nummer kommt in die Seite', () {
+    const id = '1389266733416566';
+    const reel = 'https://www.facebook.com/reel/$id';
+    const watch = 'https://www.facebook.com/watch/?v=$id';
+    for (final (link, sauber) in [
+      ('https://www.facebook.com/reel/$id?mibextid=GEHEIM&rdid=GEHEIM', reel),
+      ('https://m.facebook.com/reel/$id/?fs=e&s=GEHEIM#x', reel),
+      ('facebook.com/watch?v=$id&ref=sharing', watch),
+      ('https://www.facebook.com/watch/?ref=GEHEIM&v=$id', watch),
+      ('https://www.facebook.com/video.php?v=$id', watch),
+      ('https://www.facebook.com/Seite.Name/videos/$id/?extid=GEHEIM', watch),
+      ('https://www.facebook.com/seite/videos/ein-titel/$id/', watch),
+    ]) {
+      expect([for (final v in FacebookVideo.finden(link)) v.id], [id], reason: link);
+      expect(linksKuerzen('Schau ($link), toll!'), 'Schau ($sauber), toll!');
+      expect(linksKuerzen(sauber), sauber);
+      expect(FacebookVideo.finden(link).single.hochkant, sauber == reel);
+    }
+    for (final falsch in [
+      'https://www.facebook.com/seite',
+      'https://www.facebook.com/seite/posts/$id',
+      'https://www.facebook.com/share/r/1DTK3shLVM/',
+      'https://facebook.com.boese.at/reel/$id',
+      'https://boese.at/facebook.com/reel/$id',
+      'https://nichtfacebook.com/reel/$id',
+      'https://www.facebook.com/reel/${id}99999',
+    ]) {
+      expect(FacebookVideo.finden(falsch), isEmpty, reason: falsch);
+    }
+    final seite = FacebookVideo.finden('$reel?x="><script>&autoplay=0').single.seite;
+    expect(
+      seite,
+      contains('src="https://www.facebook.com/plugins/video.php?show_text=false'
+          '&autoplay=true&href=https%3A%2F%2Fwww.facebook.com%2Freel%2F$id"'),
+    );
+    expect(seite, contains('frame-src https://www.facebook.com"'));
+    expect(seite, isNot(contains('script>')));
+  });
+
+  test('Instagram: findet Reels, und die Kennung kommt weg', () {
+    const id = 'DKw2J6TMZd7';
+    const sauber = 'https://www.instagram.com/reel/$id/';
+    for (final link in [
+      'https://www.instagram.com/reel/$id/?igsh=GEHEIM==',
+      'https://www.instagram.com/reels/$id/',
+      'http://instagram.com/reel/$id',
+      'https://www.instagram.com/leo.messi_1/reel/$id/?utm_source=GEHEIM',
+      'https://www.instagram.com/tv/$id/',
+    ]) {
+      expect([for (final v in InstagramVideo.finden(link)) v.id], [id], reason: link);
+      expect(linksKuerzen('Da: $link!'), 'Da: $sauber!', reason: link);
+    }
+    // Ein Foto: Die Kennung kommt weg, aber es ist kein Video.
+    expect(linksKuerzen('https://instagram.com/p/$id/?igsh=GEHEIM'),
+        'https://www.instagram.com/p/$id/');
+    for (final falsch in [
+      'https://www.instagram.com/p/$id/',
+      'https://www.instagram.com/leomessi/',
+      'https://www.instagram.com/share/reel/BAAbcdef12/',
+      'https://instagram.com.boese.at/reel/$id/',
+      'https://boese.at/instagram.com/reel/$id/',
+      'https://www.instagram.com/reel/${'a' * 41}/',
+    ]) {
+      expect(InstagramVideo.finden(falsch), isEmpty, reason: falsch);
+    }
+    final seite = InstagramVideo.finden('$sauber"><script>').single.seite;
+    expect(seite, contains('src="https://www.instagram.com/reel/$id/embed/"'));
+    expect(seite, contains('frame-src https://www.instagram.com"'));
+    expect(seite, isNot(contains('script>')));
+    final alle = Video.finden('$sauber facebook.com/reel/1389266733416566 youtu.be/dQw4w9WgXcQ');
+    expect([for (final v in alle) v.dienst], ['YouTube', 'Facebook', 'Instagram']);
+  });
+
+  test('Kurzlinks von Facebook und Instagram: nur beim selben Dienst', () async {
+    final gefragt = <String>[];
+    Future<String> loese(String text, String? ziel) {
+      gefragt.clear();
+      return kurzlinksAufloesen(text, umleitung: (uri) async {
+        gefragt.add('$uri');
+        return ziel == null ? null : uri.resolve(ziel);
+      });
+    }
+
+    const reel = 'https://www.facebook.com/reel/1389266733416566';
+    for (final (kurz, dienst, ziel, sauber) in [
+      ('https://www.facebook.com/share/r/1DTK3shLVM/?mibextid=GEHEIM', 'Facebook',
+          '$reel/?rdid=GEHEIM&share_url=GEHEIM', reel),
+      ('https://www.facebook.com/share/v/1F74VrrQ7k/', 'Facebook', '$reel/', reel),
+      ('https://fb.watch/9WktuN9j-z/', 'Facebook',
+          'https://www.facebook.com/seite/videos/1389266733416566/?extid=GEHEIM',
+          'https://www.facebook.com/watch/?v=1389266733416566'),
+      ('https://www.instagram.com/share/reel/BAAbcdef12', 'Instagram',
+          '/reel/DKw2J6TMZd7/?igsh=GEHEIM', 'https://www.instagram.com/reel/DKw2J6TMZd7/'),
+    ]) {
+      expect(kurzlinkVon(kurz), dienst);
+      expect(await loese('Da $kurz', ziel), 'Da $sauber', reason: kurz);
+      // Die Kennung hinter dem Fragezeichen schicken wir nicht mit.
+      expect(gefragt, [kurz.split('?').first]);
+      for (final boese in [
+        'https://boese.at/reel/1389266733416566',
+        'https://facebook.com.boese.at/reel/1389266733416566',
+        'http://www.facebook.com/x',
+        'https://www.tiktok.com/@a/video/6718335390845095173',
+        'https://127.0.0.1/',
+        'https://www.${dienst == 'Facebook' ? 'instagram' : 'facebook'}.com/login/',
+      ]) {
+        expect(await loese(kurz, boese), kurz, reason: boese);
+        expect(gefragt, hasLength(1), reason: boese);
+      }
+      expect(await loese(kurz, null), kurz); // keine Antwort
+      expect(await loese(kurz, '/login/'), kurz); // „Bitte anmelden“
+    }
+    expect(kurzlinkVon('$reel https://www.facebook.com/share/p/1abcdef/'), isNull);
+    // Auch gemischt höchstens drei Anfragen je Nachricht.
+    await loese('vm.tiktok.com/ZMabcd1 vm.tiktok.com/ZMabcd2 fb.watch/abcdef1 '
+        'fb.watch/abcdef2 instagram.com/share/BAAbcdef12', null);
+    expect(gefragt, hasLength(3));
+  });
+
+  test('Links: endlose Eingaben halten die App nicht auf', () {
+    final uhr = Stopwatch()..start();
+    for (final teil in [
+      'facebook.com/watch?', 'facebook.com/', 'a/videos/', '&v=', 'fb.watch/',
+      'instagram.com/', 'instagram.com/share/', 'a/reel/', 'https://', '%', '.',
+      'facebook.com/a/videos/', 'facebook.com/watch?&', //
+    ]) {
+      final lang = teil * (20000 ~/ teil.length);
+      Video.finden(lang);
+      linksKuerzen(lang);
+      kurzlinkVon(lang);
+    }
+    expect(uhr.elapsedMilliseconds, lessThan(3000));
+  });
+
+  test('Bauplan: Die App ist nach außen zu', () {
+    String datei(String pfad) => File(pfad).readAsStringSync();
+    const quelle = 'android/app/src/main';
+    final manifest = datei('$quelle/AndroidManifest.xml');
+    // Andere Apps dürfen nur eines öffnen: das Hauptfenster über das Symbol.
+    final offen = RegExp(r'android:name="([^"]+)"\s+android:exported="true"')
+        .allMatches(manifest);
+    expect([for (final m in offen) m[1]], ['.MainActivity']);
+    expect('android:exported="true"'.allMatches(manifest), hasLength(1));
+    expect(RegExp('<(activity|service|receiver|provider)\\s').allMatches(manifest),
+        hasLength('android:exported='.allMatches(manifest).length));
+    expect(manifest, isNot(contains('android.intent.action.VIEW')));
+    expect(manifest, contains('android:allowBackup="false"'));
+    expect(manifest, isNot(contains('usesCleartextTraffic="true"')));
+    expect(manifest, contains(RegExp('VideoFenster"[^>]*android:process=":video"')));
+    // Eine neue Berechtigung soll auffallen und einen Grund haben.
+    expect(
+      [
+        for (final m in RegExp(r'uses-permission android:name="android\.permission\.(\w+)"')
+            .allMatches(manifest))
+          m[1],
+      ],
+      unorderedEquals([
+        'INTERNET', 'ACCESS_NETWORK_STATE', 'POST_NOTIFICATIONS', //
+        'FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_SPECIAL_USE',
+        'FOREGROUND_SERVICE_MICROPHONE', 'REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
+        'CAMERA', 'RECORD_AUDIO', 'MODIFY_AUDIO_SETTINGS', 'VIBRATE', 'WAKE_LOCK',
+        'USE_BIOMETRIC', 'REQUEST_INSTALL_PACKAGES',
+      ]),
+    );
+    const kotlin = '$quelle/kotlin/io/github/ezzyoneat/fuchsbau_messenger';
+    for (final fenster in ['MainActivity', 'VideoFenster', 'KameraFenster']) {
+      expect(datei('$kotlin/$fenster.kt'), contains('LayoutParams.FLAG_SECURE'));
+    }
+    final gradle = datei('android/app/build.gradle.kts');
+    expect(gradle, contains('applicationId = "io.github.ezzyoneat.fuchsbau_messenger"'));
+    // Kein Rest einer Probe, und nirgends ist die Prüfung der Leitung aus.
+    for (final d in Directory('lib').listSync(recursive: true).whereType<File>()) {
+      if (!d.path.endsWith('.dart')) continue;
+      final text = d.readAsStringSync();
+      expect(text, isNot(contains('HttpOverrides')), reason: d.path);
+      expect(text, isNot(contains(RegExp(r'=>\s*true;\s*//.*[Zz]ertifikat'))),
+          reason: d.path);
+    }
   });
 
   test('Neuigkeiten: lesen und nur zeigen, was man noch nicht kennt', () {

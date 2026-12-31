@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 
+import 'meta.dart';
 import 'tiktok.dart';
 import 'youtube.dart';
 
@@ -14,10 +15,12 @@ abstract class Video {
 
   static const hoechstens = 3; // pro Nachricht
 
-  static List<Video> finden(String text) =>
-      [...YoutubeVideo.finden(text), ...TiktokVideo.finden(text)]
-          .take(hoechstens)
-          .toList();
+  static List<Video> finden(String text) => [
+        ...YoutubeVideo.finden(text),
+        ...TiktokVideo.finden(text),
+        ...FacebookVideo.finden(text),
+        ...InstagramVideo.finden(text),
+      ].take(hoechstens).toList();
 
   /// Wer beim Abspielen erfährt, wer man ist.
   String get dienst;
@@ -26,12 +29,17 @@ abstract class Video {
   String get herkunft;
   String get pfad;
 
+  /// Wie groß der Player im Fenster ist (CSS).
+  String get mass => 'width: 100%; height: 100%';
+  static const hochformat = 'width: min(100vw, 56.25vh); aspect-ratio: 9/16';
+  static const querformat = 'width: min(100vw, 177.78vh); aspect-ratio: 16/9';
+
   /// Eine winzige eigene Seite, in der nur der Player steckt. „sandbox“
   /// verbietet ihm, neue Fenster zu öffnen oder die Seite zu wechseln.
   String get seite => '''
 <!doctype html>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; frame-src $herkunft">
-<style>html, body, iframe { display: block; width: 100%; height: 100%; margin: 0; border: 0; background: #000 }</style>
+<style>html, body { height: 100%; margin: 0; background: #000 } body { display: flex; align-items: center; justify-content: center } iframe { $mass; border: 0 }</style>
 <iframe src="$herkunft/$pfad"
   sandbox="allow-scripts allow-same-origin allow-presentation"
   referrerpolicy="strict-origin-when-cross-origin"

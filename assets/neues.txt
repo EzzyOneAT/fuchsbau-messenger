@@ -1,3 +1,12 @@
+# 0.12.1
+Neu
+- Videos von Facebook und Reels von Instagram laufen jetzt auch in der App, ohne Konto dort. Private Videos gehen nicht.
+Behoben
+- Die App steht nicht mehr doppelt in der Übersicht der offenen Apps.
+Sicherer
+- Aus Links von Facebook und Instagram verschwindet vor dem Senden, wer sie geteilt hat.
+- Der Server lässt sich nicht mehr mit tausenden stummen Verbindungen blockieren.
+
 # 0.12.0
 Neu
 - Anrufen: Öffne einen Chat und tippe oben auf den Hörer. Das geht vom Handy und vom PC. Hast du beide gekoppelt, klingeln beide.

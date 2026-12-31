@@ -1100,15 +1100,15 @@ class Verbindung extends ChangeNotifier {
         ),
       );
 
-  /// Benutzen nur die Tests, um TikTok nachzuspielen.
+  /// Benutzen nur die Tests, um TikTok und die anderen nachzuspielen.
   @visibleForTesting
-  Future<String> Function(String text) aufloesen = tiktokAufloesen;
+  Future<String> Function(String text) aufloesen = kurzlinksAufloesen;
 
   Future<String> _linksSaeubern(String text) async {
-    if (!hatTiktokKurzlink(text)) return text;
+    if (kurzlinkVon(text) == null) return text;
     final sauber = await aufloesen(text);
-    if (hatTiktokKurzlink(sauber)) {
-      _meldungen.add('TikTok hat nicht geantwortet. Der Link wurde so '
+    if (kurzlinkVon(sauber) case final dienst?) {
+      _meldungen.add('$dienst hat nicht geantwortet. Der Link wurde so '
           'verschickt, wie er war.');
     }
     return sauber;

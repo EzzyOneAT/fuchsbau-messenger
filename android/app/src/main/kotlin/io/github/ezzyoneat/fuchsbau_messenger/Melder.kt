@@ -180,7 +180,15 @@ object Melder {
         val oeffnen = PendingIntent.getActivity(
             context,
             0,
-            context.packageManager.getLaunchIntentForPackage(context.packageName),
+            // Genau wie beim Tippen auf das Symbol. Sonst haelt Android es fuer
+            // eine zweite App und zeigt sie doppelt in der Uebersicht.
+            Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_LAUNCHER)
+                .setClass(context, MainActivity::class.java)
+                .addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED,
+                ),
             PendingIntent.FLAG_IMMUTABLE,
         )
         val bau = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
