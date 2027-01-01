@@ -1824,10 +1824,16 @@ void _tests() {
     });
     addTearDown(() => bote.setMockMethodCallHandler(kanal, null));
     final melder = Melder();
-    Future<void> stand(int n, {bool vorne = false, bool erlaubt = true}) =>
+    Future<void> stand(
+      int n, {
+      bool vorne = false,
+      bool erlaubt = true,
+      bool update = false,
+    }) =>
         melder.pruefen(
           nachrichten: n,
           anfragen: 0,
+          update: update,
           vordergrund: vorne,
           erlaubt: erlaubt,
         );
@@ -1845,6 +1851,109 @@ void _tests() {
     expect(rufe.sublist(2), ['melden Neue Nachricht', 'weg']);
     await stand(5, erlaubt: false); // abgeschaltet
     expect(rufe, hasLength(4));
+    await stand(0);
+    await stand(0, update: true);
+    await stand(0, update: true); // Der Server sagt es bei jedem Verbinden.
+    expect(rufe.sublist(4), ['melden Neue Version verfügbar']);
+  });
+
+  testWidgets('Neue Version: gilt als neu, bis die App einmal vorne war',
+      (tester) async {
+    final krypto = (await tester.runAsync(() => Krypto.neu(Tresor.imSpeicher())))!;
+    final v = Verbindung()..starten(testKonto(krypto), krypto);
+    expect(v.updateUngesehen, isFalse);
+    v.vordergrundSetzen(false);
+    v.updater.neu = const UpdateAngaben(50, '9.0.0', 'Neu', {});
+    await warten(tester);
+    expect(v.updateUngesehen, isTrue);
+    v.vordergrundSetzen(true);
+    await warten(tester);
+    expect(v.updateUngesehen, isFalse);
+    // Das merkt sie sich auch nach einem Neustart. Die übernächste ist neu.
+    final danach = Verbindung()..starten(testKonto(krypto), krypto);
+    danach.updater.neu = const UpdateAngaben(50, '9.0.0', 'Neu', {});
+    expect(danach.updateUngesehen, isFalse);
+    danach.updater.neu = const UpdateAngaben(51, '9.0.1', 'Neu', {});
+    expect(danach.updateUngesehen, isTrue);
+    danach.beenden();
+    await aufhoeren(tester, v);
+  });
+
+  testWidgets('Hauptseite: Wer gerade geschrieben hat, steht oben', (tester) async {
+    String code(String z) => 'FUX-${[for (var i = 0; i < 4; i++) z * 4].join('-')}';
+    final (anna, ben, clara, dora) = (code('A'), code('B'), code('C'), code('D'));
+    const bau = 'Gruppe_Fuchsbau1';
+    final jetzt = DateTime.now().toUtc();
+    final krypto = (await tester.runAsync(() {
+      Uint8List bytes(Object json) => utf8.encode(jsonEncode(json));
+      Uint8List n(String id, int minuten, {bool gesehen = true}) => bytes(
+            Nachricht(
+              id: id,
+              nr: 1,
+              eigene: false,
+              text: id,
+              zeit: jetzt.subtract(Duration(minutes: minuten)),
+              ablauf: jetzt.add(const Duration(hours: 1)),
+              gesehen: gesehen,
+            ).zuJson(),
+          );
+      return Krypto.neu(Tresor.imSpeicher({
+        'einstellung/neues_gesehen': utf8.encode(
+          neuesLesen(File('assets/neues.txt').readAsStringSync()).first.version,
+        ),
+        'gruppe/$bau': bytes(Gruppe(
+          id: bau,
+          name: 'Runde',
+          chef: ben,
+          nr: 1,
+          beigetreten: true,
+          mitglieder: [Mitglied(ben, 'Ben', Dabei.ja)],
+        ).zuJson()),
+        'chat/$clara/c1': n('c1', 30),
+        'chat/$bau/b1': n('b1', 20),
+        // Kam gerade erst an, geschrieben wurde es schon vor Stunden.
+        'chat/$dora/d1': n('d1', 300, gesehen: false),
+      }));
+    }))!;
+    final konto = testKonto(krypto);
+    final v = Verbindung()..starten(konto, krypto);
+    v.kontakte = [
+      for (final (c, name) in [
+        (anna, 'Anna'), (ben, 'Ben'), (clara, 'Clara'), (dora, 'Dora'), //
+      ])
+        Kontakt(code: c, name: name, geprueft: true),
+    ];
+    await tester.pumpWidget(MaterialApp(
+      home: KontakteSeite(
+        konto: konto,
+        verbindung: v,
+        onKontoGeaendert: (_) async {},
+        onAbmelden: () async {},
+      ),
+    ));
+    await warten(tester);
+    List<String> reihe() {
+      final texte = ['Aktuell', 'Gruppen', 'Kontakte', 'Runde'] +
+          [for (final k in v.kontakte) k.name];
+      final da = {
+        for (final t in texte)
+          if (find.text(t).evaluate().isNotEmpty) t: tester.getTopLeft(find.text(t)).dy,
+      };
+      return da.keys.toList()..sort((a, b) => da[a]!.compareTo(da[b]!));
+    }
+
+    expect(reihe(), ['Aktuell', 'Dora', 'Runde', 'Clara', 'Kontakte', 'Anna', 'Ben']);
+    // Gelöscht: Dann verrät auch die Reihenfolge nichts mehr.
+    await tester.runAsync(() => krypto.tresor.transaktion(() async {
+          for (final name in krypto.tresor.namen('chat/')) {
+            krypto.tresor.schreiben(name, null);
+          }
+        }));
+    final danach = Verbindung()..starten(konto, krypto);
+    danach.kontakte = v.kontakte;
+    expect(danach.aktuelleChats, isEmpty);
+    danach.beenden();
+    await aufhoeren(tester, v);
   });
 
   testWidgets('Anrufen und angerufen werden', (tester) async {

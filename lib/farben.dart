@@ -48,6 +48,28 @@ enum Farbschema {
     fremdeBlase: Color(0xFF1B3122),
     akzent: Color(0xFFA6DE6E),
     aufAkzent: Color(0xFF112600),
+  ),
+  tiefsee(
+    'Tiefsee',
+    hintergrund: Color(0xFF030D10),
+    leiste: Color(0xFF071B20),
+    karte: Color(0xFF0B262C),
+    rand: Color(0xFF17444D),
+    eigeneBlase: Color(0xFF0C6A72),
+    fremdeBlase: Color(0xFF122F42),
+    akzent: Color(0xFF45DDE6),
+    aufAkzent: Color(0xFF00282B),
+  ),
+  taubenschlag(
+    'Taubenschlag',
+    hintergrund: Color(0xFF0B0C10),
+    leiste: Color(0xFF17191F),
+    karte: Color(0xFF1F222A),
+    rand: Color(0xFF363A46),
+    eigeneBlase: Color(0xFF6647A8),
+    fremdeBlase: Color(0xFF2A2E38), // Taubengrau
+    akzent: Color(0xFFC3ABFF),
+    aufAkzent: Color(0xFF22084F),
   );
 
   const Farbschema(

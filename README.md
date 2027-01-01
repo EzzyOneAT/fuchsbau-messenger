@@ -111,6 +111,9 @@ Ohne Google-Dienste: Die App bleibt unter Android mit einem kleinen Dienst im
 Hintergrund verbunden. In der Meldung steht nie ein Name oder Text. Die
 Dauermeldung „Fuchsbau wacht“ kann man in den Einstellungen der App ausblenden.
 
+Auch wenn es eine neue Version gibt, meldet sich die App, und zwar so lange, bis
+man sie einmal geöffnet hat.
+
 Grenzen: Spart Android stark Akku, kommen Meldungen verspätet (Ausnahme in den
 Einstellungen der App erlauben). Nach einem Neustart des Handys muss man die
 App einmal öffnen. Unter Windows muss das Programm laufen (gern minimiert).
@@ -387,9 +390,16 @@ Der Server sieht davon nichts, denn die Namen stehen im verschlüsselten Text.
 Grenzen: Ob eine Seite harmlos ist, kann die App nicht wissen. Die Seite sieht
 deine IP-Adresse, und der Browser merkt sich den Besuch.
 
+## Reihenfolge der Chats
+
+Unter „Aktuell“ stehen oben alle Chats, in denen gerade etwas steht: zuerst mit
+Ungelesenem, dann die neuesten. Das rechnet die App aus den Nachrichten, die
+ohnehin da sind. Gespeichert oder verschickt wird dafür nichts. Hat sich alles
+gelöscht, verrät auch die Reihenfolge nicht mehr, mit wem man geschrieben hat.
+
 ## Farben
 
-Vier Farbschemen stehen in `lib/farben.dart` (`Farbschema`). Ein weiteres
+Sechs Farbschemen stehen in `lib/farben.dart` (`Farbschema`). Ein weiteres
 braucht nur dort einen neuen Eintrag. Ein Test prüft, dass man auf jedem alles
 gut lesen kann.
 

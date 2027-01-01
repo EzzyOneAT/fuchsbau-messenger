@@ -127,6 +127,7 @@ class _WeicheState extends State<Weiche> with WidgetsBindingObserver {
         anfragen: _verbindung.anfragen.length,
         einladungen: _verbindung.einladungen.length,
         anrufe: _verbindung.anrufe.verpasste,
+        update: _verbindung.updateUngesehen,
         vordergrund: _verbindung.imVordergrund,
         erlaubt: _verbindung.benachrichtigungen &&
             _verbindung.meinStatus.lage != Lage.nichtStoeren,

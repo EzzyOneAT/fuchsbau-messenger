@@ -21,10 +21,12 @@ class Melder {
     required int anfragen,
     int einladungen = 0,
     int anrufe = 0,
+    bool update = false,
     required bool vordergrund,
     required bool erlaubt,
   }) async {
-    final neu = nachrichten + anfragen + einladungen + anrufe;
+    final neu =
+        nachrichten + anfragen + einladungen + anrufe + (update ? 1 : 0);
     final mehr = neu > _bekannt;
     _bekannt = neu;
     if (vordergrund || !erlaubt || neu == 0) {
@@ -34,7 +36,10 @@ class Melder {
       await _rufen('weg');
     } else if (mehr) {
       _sichtbar = true;
-      await _rufen('melden', text(nachrichten, anfragen, einladungen, anrufe));
+      await _rufen(
+        'melden',
+        text(nachrichten, anfragen, einladungen, anrufe, update),
+      );
     }
   }
 
@@ -43,6 +48,7 @@ class Melder {
     int anfragen, [
     int einladungen = 0,
     int anrufe = 0,
+    bool update = false,
   ]) =>
       [
         if (anrufe == 1) 'Verpasster Anruf',
@@ -52,6 +58,7 @@ class Melder {
         if (anfragen == 1) 'Neue Kontaktanfrage',
         if (anfragen > 1) '$anfragen neue Kontaktanfragen',
         if (einladungen > 0) 'Einladung in eine Gruppe',
+        if (update) 'Neue Version verfügbar',
       ].join(', ');
 
   /// Android: im Hintergrund verbunden bleiben (oder damit aufhören).

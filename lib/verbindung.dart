@@ -49,6 +49,7 @@ class Verbindung extends ChangeNotifier {
   static const _neuesGesehen = 'einstellung/neues_gesehen';
   static const _schrift = 'einstellung/schrift';
   static const _design = 'einstellung/design';
+  static const _updateGesehen = 'einstellung/update_gesehen';
 
   Konto? _konto;
   Krypto? _krypto;
@@ -442,6 +443,7 @@ class Verbindung extends ChangeNotifier {
           );
         case 'update':
           await updater.angebot(paket);
+          await _updateMerken();
         case 'update_stueck':
           await updater.stueck(
             paket['nr'] as int,
@@ -720,6 +722,7 @@ class Verbindung extends ChangeNotifier {
     // Neu zeichnen: Was jetzt sichtbar ist, wird dabei als gelesen gemeldet.
     if (wert) {
       anrufe.verpasste = 0;
+      unawaited(_updateMerken());
       notifyListeners();
     }
   }
@@ -763,6 +766,32 @@ class Verbindung extends ChangeNotifier {
 
   int ungelesen(String code) => _postfach?.ungelesen(code) ?? 0;
 
+  /// Die Chats, in denen gerade etwas steht: zuerst die mit Ungelesenem, dann
+  /// nach der Zeit. Dafür wird nichts extra gespeichert. Löscht sich die letzte
+  /// Nachricht, steht der Chat wieder an seinem gewöhnlichen Platz.
+  List<String> get aktuelleChats {
+    final zeiten = <String, DateTime>{};
+    for (final code in [
+      for (final g in gruppen) g.id,
+      for (final k in kontakte) k.code,
+    ]) {
+      for (final n in chat(code)) {
+        final bisher = zeiten[code];
+        if (bisher == null || n.zeit.isAfter(bisher)) zeiten[code] = n.zeit;
+      }
+    }
+    final neu = {
+      for (final code in zeiten.keys)
+        if (ungelesen(code) > 0) code,
+    };
+    return zeiten.keys.toList()
+      ..sort((a, b) => neu.contains(a) == neu.contains(b)
+          ? zeiten[b]!.compareTo(zeiten[a]!)
+          : neu.contains(a)
+              ? -1
+              : 1);
+  }
+
   int get ungelesenGesamt => [
         for (final k in kontakte) ungelesen(k.code),
         for (final g in gruppen) ungelesen(g.id),
@@ -797,6 +826,19 @@ class Verbindung extends ChangeNotifier {
   String? _lesen(String name) {
     final bytes = _krypto?.tresor.lesen(name);
     return bytes == null ? null : utf8.decode(bytes);
+  }
+
+  /// Gibt es eine neue Version, und die App war seither noch nie vorne?
+  bool get updateUngesehen {
+    final neu = updater.neu;
+    return neu != null && _lesen(_updateGesehen) != '${neu.nummer}';
+  }
+
+  /// Vorne steht es oben auf der Hauptseite. Dann braucht es keine Meldung mehr.
+  Future<void> _updateMerken() async {
+    if (_imVordergrund && updateUngesehen) {
+      await _schreiben(_updateGesehen, '${updater.neu!.nummer}');
+    }
   }
 
   bool _gesetzt(String name) => _krypto?.tresor.lesen(name) != null;

@@ -1,3 +1,9 @@
+# 0.12.6
+Neu
+- Wer gerade geschrieben hat, steht jetzt ganz oben unter „Aktuell“. Das sortiert nur dein Gerät, der Server erfährt davon nichts.
+- Zwei neue Farben: Tiefsee und Taubenschlag.
+- Gibt es eine neue Version, meldet sich die App auch im Hintergrund. Das klappt ab dem nächsten Update.
+
 # 0.12.5
 Neu
 - Links: Jeden Link kann man jetzt antippen. Die App zeigt zuerst, wohin er führt, und öffnet ihn dann im Browser. Man kann ihn auch kopieren.

@@ -1048,6 +1048,7 @@ void main() {
     final (v, installiert, _) = await app();
     await warte(() => v.updater.neu != null);
     expect(v.updater.neu!.neues, 'Neu');
+    await warte(() => !v.updateUngesehen); // Die App ist ja vorne.
     // Unterwegs reißt einmal die Verbindung ab.
     var stuecke = 0;
     spion.zurApp = (p) =>

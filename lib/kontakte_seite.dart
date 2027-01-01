@@ -19,7 +19,8 @@ import 'server_seite.dart';
 import 'update_leiste.dart';
 import 'verbindung.dart';
 
-/// Die Hauptseite: Anfragen, Gruppen, Kontakte und der Knopf zum Hinzufügen.
+/// Die Hauptseite: Anfragen, aktuelle Chats, die übrigen Gruppen und Kontakte
+/// und der Knopf zum Hinzufügen.
 class KontakteSeite extends StatefulWidget {
   final Konto konto;
   final Verbindung verbindung;
@@ -194,6 +195,10 @@ class _KontakteSeiteState extends State<KontakteSeite> {
         v.gesendet.isEmpty &&
         einladungen.isEmpty &&
         gruppen.isEmpty;
+    final aktuell = v.aktuelleChats;
+    final andereGruppen = gruppen.where((g) => !aktuell.contains(g.id)).toList();
+    final andereKontakte =
+        v.kontakte.where((k) => !aktuell.contains(k.code)).toList();
     return ListView(
       // Unten Platz lassen, damit der Knopf nichts verdeckt.
       padding: const EdgeInsets.only(bottom: 96),
@@ -222,10 +227,16 @@ class _KontakteSeiteState extends State<KontakteSeite> {
             onAblehnen: () => _gruppeTun(v.gruppeVerlassen(g.id)),
             onAnnehmen: () => _gruppeTun(v.gruppeBeitreten(g.id)),
           ),
-        if (gruppen.isNotEmpty) _ueberschrift('Gruppen'),
-        for (final g in gruppen) _gruppenZeile(v, g),
-        if (v.kontakte.isNotEmpty) _ueberschrift('Kontakte'),
-        for (final kontakt in v.kontakte) _kontaktZeile(v, kontakt),
+        if (aktuell.isNotEmpty) _ueberschrift('Aktuell'),
+        for (final code in aktuell)
+          if (v.kontakt(code) case final kontakt?)
+            _kontaktZeile(v, kontakt)
+          else if (v.gruppe(code) case final g?)
+            _gruppenZeile(v, g),
+        if (andereGruppen.isNotEmpty) _ueberschrift('Gruppen'),
+        for (final g in andereGruppen) _gruppenZeile(v, g),
+        if (andereKontakte.isNotEmpty) _ueberschrift('Kontakte'),
+        for (final kontakt in andereKontakte) _kontaktZeile(v, kontakt),
         if (v.gesendet.isNotEmpty) _ueberschrift('Wartet auf Antwort'),
         for (final code in v.gesendet)
           ListTile(
