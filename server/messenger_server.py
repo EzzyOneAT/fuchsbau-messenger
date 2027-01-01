@@ -115,6 +115,10 @@ MAX_MITGLIEDER = 20     # pro Gruppe
 MAX_GRUPPEN = 20        # pro Konto, das sie anlegt
 MAX_AUF_EINMAL = 8      # so viele Stuecke schickt der Server pro Bitte
 
+# Liest jemand nicht, was er bestellt, wartet es im Arbeitsspeicher.
+STAU = 1024**2          # Ab hier bearbeiten wir keine weitere Bitte von ihm.
+MAX_STAU = 100 * 1024**2  # Ab hier ist die Verbindung zu Ende.
+
 UPDATE_STUECK = 256 * 1024
 UPDATE_AUF_EINMAL = 4
 
@@ -126,6 +130,7 @@ MAX_NACHRICHTEN = 1000  # pro Konto (in Gruppen zaehlt jeder Empfaenger)
 MAX_GRUPPEN_AENDERN = 30  # Aenderungen an Gruppen pro Konto
 MAX_NAMEN = 5          # so oft darf man sich pro Tag umbenennen
 MAX_BLOCKIERT = 500
+MAX_KLEINES = 200       # Kontakte, Gruppen, Schluessel aendern, zusammen pro Konto
 MAX_NEUE_KONTEN = int(os.environ.get("FUCHSBAU_MAX_NEU", 10))  # insgesamt
 
 # Ohne 0/O und 1/I/L, weil man die beim Abtippen verwechselt.
@@ -446,6 +451,13 @@ def senden(geraet, paket):
     """Schickt ein Paket an EIN Geraet, wenn es online ist."""
     if (verbindung := online.get(geraet)) is not None:
         broadcast([verbindung], json.dumps(paket))
+        if stau(verbindung) > MAX_STAU:
+            verbindung.transport.abort()
+
+
+def stau(verbindung):
+    """So viele Bytes hat das Gegenueber noch nicht abgeholt."""
+    return verbindung.transport.get_write_buffer_size()
 
 
 def senden_an_alle(code, paket):
@@ -663,15 +675,18 @@ def anfrage_loeschen(geraet, paket):
     ich = konto_von(geraet)
     anderer = text_holen(paket, "code")
     with db:
-        db.execute("DELETE FROM anfragen WHERE (von=? AND an=?) OR (von=? AND an=?)",
-                   (anderer, ich, ich, anderer))
+        weg = db.execute("DELETE FROM anfragen WHERE (von=? AND an=?) OR (von=? AND an=?)",
+                         (anderer, ich, ich, anderer)).rowcount
     liste_senden(ich)
-    liste_senden(anderer)
+    if weg:
+        liste_senden(anderer)
 
 
 def kontakt_entfernen(geraet, paket):
     ich = konto_von(geraet)
     anderer = text_holen(paket, "code")
+    if not sind_kontakte(ich, anderer):
+        return liste_senden(ich)
     with db:
         db.execute("DELETE FROM kontakte WHERE (code=? AND freund=?) OR (code=? AND freund=?)",
                    (ich, anderer, anderer, ich))
@@ -715,7 +730,8 @@ def blockieren(geraet, paket):
         elif abfrage("SELECT COUNT(*) FROM blockiert WHERE wer=?", ich)[0][0] < MAX_BLOCKIERT:
             db.execute("INSERT OR IGNORE INTO blockiert VALUES (?, ?)", (ich, anderer))
     liste_senden(ich)
-    liste_senden(anderer)
+    if sind_kontakte(ich, anderer):  # Nur die sehen, ob ich online bin.
+        liste_senden(anderer)
 
 
 def sicherung_merken(ich, paket):
@@ -1268,6 +1284,10 @@ AKTIONEN = {
     "konto_loeschen": konto_loeschen,
 }
 
+# Die haben keine eigene Grenze und zaehlen darum zusammen.
+KLEINES = {"annehmen", "ablehnen", "entfernen", "blockieren", "sicherung", "gruppe_beitreten",
+           "gruppe_verlassen", "schluessel", "geraet_abmelden"}
+
 
 # --- Verbindungen --------------------------------------------------------
 async def anmelden(verbindung):
@@ -1407,6 +1427,8 @@ async def verbindung_bearbeiten(verbindung):
         online[geraet] = verbindung
         if alte is not None:
             # Pro Geraet nur eine Verbindung: Die neue gewinnt.
+            if stau(alte) > STAU:
+                alte.transport.abort()  # Sonst sammeln sich volle Verbindungen an.
             asyncio.create_task(alte.close(WOANDERS_ANGEMELDET, "woanders angemeldet"))
         melden(f"+ {name_von(code)} ist da ({len(online)} online)")
 
@@ -1434,7 +1456,12 @@ async def verbindung_bearbeiten(verbindung):
                     fehler(geraet, "Das kann der Server noch nicht. Er braucht ein Update.",
                            typ[:20])
                 continue
+            if typ in KLEINES and zu_oft(("kleines", code), MAX_KLEINES):
+                fehler(geraet, "Zu viele Aenderungen. Warte bitte eine Minute.", typ)
+                continue
             aktion(geraet, paket)
+            while stau(verbindung) > STAU:
+                await asyncio.sleep(0.05)
             if name_von(code) is None:
                 break  # Das Konto ist geloescht.
     except ConnectionClosed:

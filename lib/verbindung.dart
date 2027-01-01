@@ -10,6 +10,7 @@ import 'bild_saeubern.dart';
 import 'code.dart';
 import 'dateien.dart';
 import 'dokument.dart';
+import 'farben.dart';
 import 'frist.dart';
 import 'gruppe.dart';
 import 'gruppenpflege.dart';
@@ -47,6 +48,7 @@ class Verbindung extends ChangeNotifier {
   static const _sperreAn = 'einstellung/sperre_an';
   static const _neuesGesehen = 'einstellung/neues_gesehen';
   static const _schrift = 'einstellung/schrift';
+  static const _design = 'einstellung/design';
 
   Konto? _konto;
   Krypto? _krypto;
@@ -346,7 +348,7 @@ class Verbindung extends ChangeNotifier {
         await _empfangen(roh);
       }
     } on Exception catch (fehler) {
-      debugPrint('Verbindung abgebrochen: $fehler');
+      debugPrint('Verbindung abgebrochen: ${fehler.runtimeType}');
     }
     if (lauf != _lauf) return;
 
@@ -778,22 +780,24 @@ class Verbindung extends ChangeNotifier {
   Future<void> sperreSetzen(bool wert) => _setzen(_sperreAn, wert);
 
   /// Nur für dieses Gerät. Ohne Konto gilt die normale Größe.
-  Schrift get schrift {
-    final bytes = _krypto?.tresor.lesen(_schrift);
-    final name = bytes == null ? null : utf8.decode(bytes);
-    return Schrift.values.asNameMap()[name] ?? Schrift.normal;
-  }
-
+  Schrift get schrift =>
+      Schrift.values.asNameMap()[_lesen(_schrift)] ?? Schrift.normal;
   Future<void> schriftSetzen(Schrift wert) => _schreiben(_schrift, wert.name);
 
+  Farbschema get design =>
+      Farbschema.values.asNameMap()[_lesen(_design)] ?? Farbschema.fuchsbau;
+  Future<void> designSetzen(Farbschema wert) => _schreiben(_design, wert.name);
+
   /// Bis zu welcher Version kennt der Nutzer die Neuigkeiten?
-  String? get neuesGesehen {
-    final bytes = _krypto?.tresor.lesen(_neuesGesehen);
-    return bytes == null ? null : utf8.decode(bytes);
-  }
+  String? get neuesGesehen => _lesen(_neuesGesehen);
 
   Future<void> neuesGesehenSetzen(String version) =>
       _schreiben(_neuesGesehen, version);
+
+  String? _lesen(String name) {
+    final bytes = _krypto?.tresor.lesen(name);
+    return bytes == null ? null : utf8.decode(bytes);
+  }
 
   bool _gesetzt(String name) => _krypto?.tresor.lesen(name) != null;
 

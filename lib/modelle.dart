@@ -1,3 +1,5 @@
+import 'gruppe.dart';
+
 /// Das eigene Konto auf diesem Gerät.
 class Konto {
   final String name;
@@ -86,10 +88,10 @@ class Kontakt {
 
   static Kontakt ausJson(Map<String, dynamic> daten) => Kontakt(
         code: daten['code'] as String,
-        // Ein leerer Name (nur bei einem kaputten Server) stört die Anzeige.
+        // Der Server prüft Namen auch. Aber darauf verlassen wir uns nicht.
         name: (daten['name'] as String).trim().isEmpty
             ? daten['code'] as String
-            : daten['name'] as String,
+            : Gruppe.saubererName(daten['name'] as String, 20),
         online: daten['online'] == true,
       );
 }

@@ -30,19 +30,23 @@ void main() {
 class MessengerApp extends StatelessWidget {
   final Sperre sperre;
   final _schrift = ValueNotifier(Schrift.normal);
+  final _farben = ValueNotifier(Farben.schema);
   MessengerApp({super.key, required this.sperre});
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Fuchsbau Messenger',
-      debugShowCheckedModeBanner: false,
-      theme: fuchsbauDesign(),
-      builder: (_, app) => SchriftSchicht(
-        schrift: _schrift,
-        child: SperreSchicht(sperre: sperre, child: app!),
+    return ValueListenableBuilder(
+      valueListenable: _farben,
+      builder: (_, _, _) => MaterialApp(
+        title: 'Fuchsbau Messenger',
+        debugShowCheckedModeBanner: false,
+        theme: fuchsbauDesign(),
+        builder: (_, app) => SchriftSchicht(
+          schrift: _schrift,
+          child: SperreSchicht(sperre: sperre, child: app!),
+        ),
+        home: Weiche(sperre: sperre, schrift: _schrift, farben: _farben),
       ),
-      home: Weiche(sperre: sperre, schrift: _schrift),
     );
   }
 }
@@ -52,7 +56,13 @@ class MessengerApp extends StatelessWidget {
 class Weiche extends StatefulWidget {
   final Sperre sperre;
   final ValueNotifier<Schrift> schrift;
-  const Weiche({super.key, required this.sperre, required this.schrift});
+  final ValueNotifier<Farbschema> farben;
+  const Weiche({
+    super.key,
+    required this.sperre,
+    required this.schrift,
+    required this.farben,
+  });
 
   @override
   State<Weiche> createState() => _WeicheState();
@@ -76,7 +86,7 @@ class _WeicheState extends State<Weiche> with WidgetsBindingObserver {
       ..kontoSpeichern = _kontoMerken
       ..abgemeldet = _wurdeAbgemeldet
       ..addListener(_melden)
-      ..addListener(_schriftLesen);
+      ..addListener(_aussehen);
     widget.sperre
       ..aktiv = (() => _verbindung.sperreAktiv)
       ..addListener(_sichtbarkeit);
@@ -88,7 +98,7 @@ class _WeicheState extends State<Weiche> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _verbindung
       ..removeListener(_melden)
-      ..removeListener(_schriftLesen);
+      ..removeListener(_aussehen);
     widget.sperre.removeListener(_sichtbarkeit);
     _verbindung.beenden();
     super.dispose();
@@ -122,7 +132,10 @@ class _WeicheState extends State<Weiche> with WidgetsBindingObserver {
             _verbindung.meinStatus.lage != Lage.nichtStoeren,
       );
 
-  void _schriftLesen() => widget.schrift.value = _verbindung.schrift;
+  void _aussehen() {
+    widget.schrift.value = _verbindung.schrift;
+    if (farbenWechseln(_verbindung.design)) widget.farben.value = Farben.schema;
+  }
 
   /// Android fragt beim ersten Mal, ob die App Meldungen zeigen darf.
   Future<void> _hintergrundStarten() async {
@@ -144,7 +157,7 @@ class _WeicheState extends State<Weiche> with WidgetsBindingObserver {
     if (!mounted) return;
     if (gespeichert != null) {
       _verbindung.starten(gespeichert.konto, gespeichert.krypto);
-      _schriftLesen();
+      _aussehen();
       widget.sperre.sperren();
       unawaited(_hintergrundStarten());
     }
@@ -219,7 +232,7 @@ class _WeicheState extends State<Weiche> with WidgetsBindingObserver {
 
   Future<void> _abmelden() async {
     _verbindung.allesVergessen();
-    _schriftLesen();
+    _aussehen();
     unawaited(Melder.hintergrund(false));
     await Speicher.allesLoeschen();
     if (!mounted) return;

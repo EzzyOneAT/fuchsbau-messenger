@@ -7,6 +7,7 @@ import 'package:fuchsbau_messenger/adresse.dart';
 import 'package:fuchsbau_messenger/code.dart';
 import 'package:fuchsbau_messenger/frist.dart';
 import 'package:fuchsbau_messenger/link.dart';
+import 'package:fuchsbau_messenger/modelle.dart';
 import 'package:fuchsbau_messenger/krypto/code_bindung.dart';
 import 'package:fuchsbau_messenger/melder.dart';
 import 'package:fuchsbau_messenger/meta.dart';
@@ -529,6 +530,105 @@ void main() {
       expect(text, isNot(contains(RegExp(r'=>\s*true;\s*//.*[Zz]ertifikat'))),
           reason: d.path);
     }
+  });
+
+  test('Links: Nur echte Webseiten kann man antippen', () {
+    List<String> finden(String text) =>
+        [for (final l in linksFinden(text)) text.substring(l.ab, l.bis)];
+    expect(finden('Da: https://example.org/a, und (www.orf.at)! Ende'),
+        ['https://example.org/a', 'www.orf.at']);
+    expect(finden('https://de.wikipedia.org/wiki/Fuchs_(Tier).'),
+        ['https://de.wikipedia.org/wiki/Fuchs_(Tier)']);
+    expect(finden('HTTPS://Example.ORG/X'), ['HTTPS://Example.ORG/X']);
+    expect('${webseite('www.orf.at/x')}', 'https://www.orf.at/x');
+    for (final boese in [
+      ...['javascript:alert(1)', 'file:///etc/passwd', 'intent://x#Intent;end'],
+      ...['ms-msdt:/id', 'data:text/html,x', 'tel:123', 'fuchsbau://x/y/z'],
+      ...['https://bank.at@boese.ru', 'https://a:b@boese.ru', 'https://@boese.ru'],
+      ...[r'https://gut.at\@boese.ru', r'https:\\boese.ru', 'https://', 'https:///x'],
+      ...['http://2130706433/', 'http://0x7f.1/', 'http://localhost/', 'https://at'],
+      ...['https://gооgle.com', 'https://x.at:99999999999/', 'https://[::1]/'],
+      ...['mail@www.orf.at', 'xhttps://example.org', 'https://-a-.-b-', 'www.'],
+      'https://example.org/${'a' * 2000}',
+    ]) {
+      expect(finden(boese), isEmpty, reason: boese);
+    }
+    // Die Schreibrichtung umdrehen oder Unsichtbares hilft nicht: Angezeigt und
+    // geöffnet wird dieselbe Adresse, nur mit gewöhnlichen Zeichen.
+    for (final trick in ['\u202E', '\u200B', 'ö', '👍']) {
+      final ziel = webseite('https://example.org/a${trick}b')!;
+      expect('$ziel', matches(RegExp(r'^[!-~]+$')));
+      expect(ziel.host, 'example.org');
+    }
+    expect(linkWarnungen(Uri.parse('https://example.org/')), isEmpty);
+    expect(linkWarnungen(Uri.parse('http://192.168.0.1/')), hasLength(2));
+    expect(linkWarnungen(Uri.parse('https://xn--ggle-55da.com/')), hasLength(1));
+
+    // Auch lange, gemeine Texte halten die App nicht auf.
+    final uhr = Stopwatch()..start();
+    for (final lang in [
+      'https://' * 1500, 'www.' * 3000, 'https://a.at/${'(' * 6000}',
+      'https://a.at/${')' * 1500}', 'https://a.at/?${'utm_a=1&' * 1400}',
+      'https://${'a-' * 5000}', 'https://${'a.' * 5000}',
+    ]) {
+      linksFinden(lang);
+      linksKuerzen(lang);
+    }
+    expect(uhr.elapsed, lessThan(const Duration(seconds: 2)));
+  });
+
+  test('Links: Spuren verschwinden vor dem Senden, der Rest bleibt', () {
+    const rein = 'https://shop.example.org/p?id=7&farbe=rot#oben';
+    expect(
+      linksKuerzen('Da (https://shop.example.org/p?utm_source=x&id=7&fbclid=GEHEIM'
+          '&farbe=rot&gclid=1#oben).'),
+      'Da ($rein).',
+    );
+    expect(linksKuerzen('www.orf.at/?utm_campaign=a, ok'), 'www.orf.at/, ok');
+    for (final bleibt in [
+      rein,
+      'https://example.org/?q=utm_source=x',
+      'https://example.org/a?b&c=&d==',
+      'Kostet das utm_source=x?',
+    ]) {
+      expect(linksKuerzen(bleibt), bleibt);
+    }
+  });
+
+  test('Bauplan: Links öffnen nur Webseiten, und Pakete haben eine Prüfsumme', () {
+    String datei(String pfad) => File(pfad).readAsStringSync();
+    expect(
+      datei('android/app/src/main/kotlin/io/github/ezzyoneat/'
+          'fuchsbau_messenger/Melder.kt'),
+      contains('if (ziel.scheme != "https" && ziel.scheme != "http") return false'),
+    );
+    final windows = datei('windows/runner/flutter_window.cpp');
+    expect(windows, contains('adresse.rfind("https://", 0) == 0'));
+    expect(RegExp(r'ShellExecute\w\(').allMatches(windows), hasLength(1));
+    // Jedes Paket am Server genau festgelegt
+    final pakete = datei('server/requirements.txt')
+        .replaceAll('\r', '')
+        .replaceAll('\\\n', '')
+        .split('\n')
+        .where((z) => z.trim().isNotEmpty && !z.trim().startsWith('#'))
+        .toList();
+    expect(pakete.length, greaterThanOrEqualTo(5));
+    for (final p in pakete) {
+      expect(p, matches(RegExp(r'^[a-z-]+==[\d.]+.*--hash=sha256:[0-9a-f]{64}')));
+    }
+    expect(datei('android/gradle/wrapper/gradle-wrapper.properties'),
+        contains(RegExp('distributionSha256Sum=[0-9a-f]{64}')));
+    for (final m in RegExp('sha256: "?([^"\\s]*)').allMatches(datei('pubspec.lock'))) {
+      expect(m[1], matches(RegExp(r'^[0-9a-f]{64}$')));
+    }
+  });
+
+  test('Namen vom Server: ohne Steuerzeichen und nie zu lang', () {
+    String name(String roh) => Kontakt.ausJson({'code': 'FUX-X', 'name': roh}).name;
+    expect(name('Anna'), 'Anna');
+    expect(name(' '), 'FUX-X');
+    expect(name('An\nna\u202E\u0000'), 'An na');
+    expect(name('x' * 500), 'x' * 20);
   });
 
   test('Datenschutzhinweis: Speichert der Server etwas Neues?', () {

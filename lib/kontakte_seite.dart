@@ -313,7 +313,7 @@ class _KontakteSeiteState extends State<KontakteSeite> {
       padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
       child: Text(
         text,
-        style: const TextStyle(
+        style: TextStyle(
           color: Farben.fuchs,
           fontWeight: FontWeight.w600,
         ),

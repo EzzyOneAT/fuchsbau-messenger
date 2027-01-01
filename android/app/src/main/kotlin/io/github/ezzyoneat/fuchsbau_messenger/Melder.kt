@@ -64,7 +64,7 @@ object Melder {
                         dienstAusblenden(app)
                         antwort.success(null)
                     }
-                    "quellcode" -> antwort.success(browser(aufruf.arguments as String))
+                    "webseite" -> antwort.success(browser(aufruf.arguments as String))
                     else -> antwort.notImplemented()
                 }
             }
@@ -164,14 +164,19 @@ object Melder {
     }
 
     /** Oeffnet eine Webseite ausserhalb der App. false: Es gibt keinen Browser. */
-    private fun browser(adresse: String): Boolean = try {
-        fenster?.startActivity(
-            Intent(Intent.ACTION_VIEW, Uri.parse(adresse))
-                .addCategory(Intent.CATEGORY_BROWSABLE),
-        )
-        true
-    } catch (_: ActivityNotFoundException) {
-        false
+    private fun browser(adresse: String): Boolean {
+        val ziel = Uri.parse(adresse)
+        // Alles andere koennte eine App starten oder eine Datei oeffnen.
+        if (ziel.scheme != "https" && ziel.scheme != "http") return false
+        val f = fenster ?: return false
+        return try {
+            f.startActivity(
+                Intent(Intent.ACTION_VIEW, ziel).addCategory(Intent.CATEGORY_BROWSABLE),
+            )
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        }
     }
 
     // --- Meldungen ------------------------------------------------------

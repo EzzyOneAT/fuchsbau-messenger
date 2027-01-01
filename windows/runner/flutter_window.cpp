@@ -48,12 +48,17 @@ bool FlutterWindow::OnCreate() {
     } else if (was == "hintergrund") {
       // Windows trennt laufende Programme nicht vom Netz. Nichts zu tun.
       antwort->Success(flutter::EncodableValue(true));
-    } else if (was == "quellcode") {
-      // ShellExecute meldet Erfolg mit einer Zahl ueber 32.
+    } else if (was == "webseite") {
       const auto& adresse = std::get<std::string>(*aufruf.arguments());
-      const auto ok = reinterpret_cast<INT_PTR>(::ShellExecuteA(
-          nullptr, "open", adresse.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
-      antwort->Success(flutter::EncodableValue(ok > 32));
+      // ShellExecute startet auch Programme. Darum nur echte Webseiten.
+      const bool erlaubt = adresse.rfind("https://", 0) == 0 ||
+                           adresse.rfind("http://", 0) == 0;
+      // Es meldet Erfolg mit einer Zahl ueber 32.
+      const bool offen =
+          erlaubt && reinterpret_cast<INT_PTR>(::ShellExecuteW(
+                         nullptr, L"open", Utf16FromUtf8(adresse).c_str(),
+                         nullptr, nullptr, SW_SHOWNORMAL)) > 32;
+      antwort->Success(flutter::EncodableValue(offen));
     } else {
       antwort->NotImplemented();
     }

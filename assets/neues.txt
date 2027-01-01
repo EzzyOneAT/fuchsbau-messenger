@@ -1,3 +1,13 @@
+# 0.12.5
+Neu
+- Links: Jeden Link kann man jetzt antippen. Die App zeigt zuerst, wohin er führt, und öffnet ihn dann im Browser. Man kann ihn auch kopieren.
+- Farben: Einstellungen → Farben. Zur Wahl stehen Fuchsbau, Axolotl, Polarfuchs und Waldnacht.
+- Fünf neue Smileys: Party-Fuchs, zwei Füchse und zwei Axolotl.
+Sicherer
+- Der ganze Code wurde noch einmal auf Lücken und Hintertüren geprüft.
+- Auch jemand mit einer veränderten App kann den Server nicht mehr überlasten.
+- Aus Links verschwinden vor dem Senden Kennungen, mit denen Webseiten dich verfolgen.
+
 # 0.12.2
 Neu
 - Schriftgröße: Einstellungen → Schriftgröße, mit Vorschau. Sie gilt für die ganze App auf diesem Gerät.

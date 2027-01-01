@@ -7,11 +7,12 @@ class Smileys {
   static const alle = [
     ...['fuchs', 'fuchs_cool', 'fuchs_liebe', 'fuchs_zwinker', 'fuchs_wein'],
     ...['fuchs_wut', 'fuchs_schreck', 'fuchs_schlaf', 'fuchs_daneben'],
+    ...['fuchs_lach', 'fuchs_denk', 'fuchs_party'],
     ...['starr', 'daneben', 'schief', 'panik', 'leer', 'lach', 'zwinker'],
     ...['cool', 'denk', 'kotz', 'tot', 'teufel', 'clown', 'geist', 'axolotl'],
     ...['axolotl_froh', 'axolotl_lach', 'axolotl_liebe', 'axolotl_wein'],
     ...['axolotl_cool', 'axolotl_schreck', 'axolotl_schlaf', 'axolotl_party'],
-    ...['axolotl_daneben'],
+    ...['axolotl_daneben', 'axolotl_zwinker', 'axolotl_wut'],
     ...['taube_cool', 'taube_pimp', 'taube_muskel', 'taube_stress'],
     ...['taube_agent', 'taube_post', 'taube_doof'],
     ...['revolver', 'schrotflinte', 'm4', 'ak47', 'messer', 'messer_blut'],

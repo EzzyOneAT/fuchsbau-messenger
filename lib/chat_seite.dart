@@ -16,6 +16,7 @@ import 'frist.dart';
 import 'gruppe.dart';
 import 'gruppe_seite.dart';
 import 'kontakt_aktionen.dart';
+import 'link_dialog.dart';
 import 'nachricht.dart';
 import 'profil_blatt.dart';
 import 'sicherheit_seite.dart';
@@ -658,7 +659,7 @@ class _ChatSeiteState extends State<ChatSeite> {
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 4),
       padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: Colors.black26,
         border: Border(left: BorderSide(color: Farben.fuchs, width: 3)),
       ),
@@ -670,7 +671,7 @@ class _ChatSeiteState extends State<ChatSeite> {
               wer,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
                 color: Farben.fuchs,
@@ -704,7 +705,7 @@ class _ChatSeiteState extends State<ChatSeite> {
         padding: const EdgeInsets.only(left: 12),
         child: Row(
           children: [
-            const Icon(Icons.reply, color: Farben.fuchs, semanticLabel: 'Antwort auf'),
+            Icon(Icons.reply, color: Farben.fuchs, semanticLabel: 'Antwort auf'),
             const SizedBox(width: 8),
             Expanded(child: _zitat(id)),
             IconButton(
@@ -778,7 +779,7 @@ class _ChatSeiteState extends State<ChatSeite> {
                 onTap: () => _profil(von),
                 child: Text(
                   widget.verbindung.nameIn(_gruppe, von),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
                     color: Farben.fuchs,
@@ -798,7 +799,10 @@ class _ChatSeiteState extends State<ChatSeite> {
               null => const [],
             },
             if (nachricht.text.isNotEmpty)
-              SmileyText(nachricht.text),
+              SmileyText(
+                nachricht.text,
+                onLink: (link) => linkFragen(context, link),
+              ),
             for (final video in Video.finden(nachricht.text)) _video(video),
             _fusszeile(nachricht),
           ],
@@ -1054,7 +1058,7 @@ class _ChatSeiteState extends State<ChatSeite> {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Icon(Icons.timer_outlined, size: 16, color: Farben.fuchs),
+            Icon(Icons.timer_outlined, size: 16, color: Farben.fuchs),
             const SizedBox(width: 6),
             Flexible(
               child: Text(

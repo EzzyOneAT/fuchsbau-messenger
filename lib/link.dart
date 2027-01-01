@@ -4,8 +4,8 @@ import 'dart:io';
 // Säubert Links, bevor sie das Gerät verlassen. Ohne Flutter, weil auch der
 // Testfuchs das benutzt.
 
-String linksKuerzen(String text) => instagramKuerzen(
-    facebookKuerzen(tiktokKuerzen(youtubeKuerzen(text))));
+String linksKuerzen(String text) => spurenKuerzen(instagramKuerzen(
+    facebookKuerzen(tiktokKuerzen(youtubeKuerzen(text)))));
 
 /// YouTube hängt an geteilte Links eine Kennung („?si=…“). Daran kann es
 /// erkennen, von welchem Konto der Link stammt. Darum bleibt hier nur übrig,
@@ -90,6 +90,88 @@ String instagramKuerzen(String text) =>
       final art = m[1]!.toLowerCase() == 'p' ? 'p' : 'reel';
       return 'https://www.instagram.com/$art/${m[2]}/${_satzende(m[3]!)}';
     });
+
+// ---------------------------------------------------------------
+// Alle anderen Links
+// ---------------------------------------------------------------
+
+final _webLink =
+    RegExp(r'(?<![\w@./-])(?:https?://|www\.)[^\s<>"]+', caseSensitive: false);
+
+/// Ohne Satzzeichen am Ende. Eine Klammer gehört nur zum Link, wenn sie darin
+/// auch aufgeht.
+String _ohneSatzende(String link) {
+  var ende = link.length;
+  while (ende > 0) {
+    final letztes = link[ende - 1];
+    final klammer = letztes == ')' &&
+        ')'.allMatches(link.substring(0, ende)).length >
+            '('.allMatches(link.substring(0, ende)).length;
+    if (!klammer && !'.,;:!?\'*]}“”’»…'.contains(letztes)) break;
+    ende--;
+  }
+  return link.substring(0, ende);
+}
+
+/// Damit verfolgen Webseiten, wer einen Link geteilt hat und woher er kommt.
+/// Für die Seite selbst braucht man nichts davon.
+final _spur = RegExp(
+  r'^(utm_\w+|fbclid|gclid|dclid|gbraid|wbraid|msclkid|yclid|twclid|ttclid|'
+  r'igsh|igshid|mibextid|mc_eid|mc_cid|_hsenc|_hsmi|vero_id|oly_enc_id)=',
+  caseSensitive: false,
+);
+
+String spurenKuerzen(String text) => text.replaceAllMapped(_webLink, (m) {
+      final link = _ohneSatzende(m[0]!);
+      final frage = link.indexOf('?');
+      if (frage < 0) return m[0]!;
+      final raute = link.indexOf('#', frage);
+      final ende = raute < 0 ? link.length : raute;
+      final teile = link.substring(frage + 1, ende).split('&');
+      final bleibt = teile.where((teil) => !_spur.hasMatch(teil)).toList();
+      if (bleibt.length == teile.length) return m[0]!;
+      return '${link.substring(0, frage)}'
+          '${bleibt.isEmpty ? '' : '?${bleibt.join('&')}'}'
+          '${m[0]!.substring(ende)}';
+    });
+
+final _hostName = RegExp(
+  r'^([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])$',
+);
+final _hostNummer = RegExp(r'^\d{1,3}(\.\d{1,3}){3}$');
+
+/// Die Adresse zu einem Link, oder null, wenn man ihn nicht antippen können
+/// soll. Erlaubt sind nur Webseiten, nichts, was ein Programm startet.
+Uri? webseite(String link) {
+  if (link.length > 2000 || link.contains(r'\')) return null;
+  final mitAnfang = link.toLowerCase().startsWith('www.') ? 'https://$link' : link;
+  final uri = Uri.tryParse(mitAnfang);
+  if (uri == null || !(uri.isScheme('https') || uri.isScheme('http'))) return null;
+  // „https://bank.at@boese.ru“ führt zu boese.ru.
+  final server = mitAnfang.split(RegExp('[/?#]')).elementAtOrNull(2) ?? '';
+  if (server.contains('@') || uri.port > 65535) return null;
+  final echt = _hostName.hasMatch(uri.host) || _hostNummer.hasMatch(uri.host);
+  return echt ? uri : null;
+}
+
+/// Wo im Text Links stehen, die man antippen kann.
+List<({int ab, int bis, Uri ziel})> linksFinden(String text) => [
+      for (final m in _webLink.allMatches(text))
+        if (webseite(_ohneSatzende(m[0]!)) case final ziel?)
+          (ab: m.start, bis: m.start + _ohneSatzende(m[0]!).length, ziel: ziel),
+    ];
+
+/// Was an einer Adresse verdächtig ist.
+List<String> linkWarnungen(Uri link) => [
+      if (link.isScheme('http'))
+        'Die Verbindung dorthin ist nicht verschlüsselt.',
+      if (_hostNummer.hasMatch(link.host))
+        'Die Adresse ist nur eine Nummer. Richtige Webseiten haben fast immer '
+            'einen Namen.',
+      if (link.host.contains('xn--'))
+        'Im Namen stecken besondere Buchstaben. Damit ahmen Betrüger gern '
+            'bekannte Seiten nach.',
+    ];
 
 /// Ein Dienst, dessen Teilen-Knopf Kurzlinks erzeugt.
 class _Kurzlink {

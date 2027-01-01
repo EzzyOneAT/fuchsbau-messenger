@@ -1,5 +1,7 @@
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'link.dart';
 import 'smileys.dart';
 
 /// Das Bild zu einem Smiley.
@@ -42,11 +44,13 @@ List<InlineSpan> _spannen(
 }
 
 /// Der Text einer Nachricht. Steht darin nur ein Smiley (oder zwei oder drei),
-/// ist er groß. [klein] ist er als Zitat: höchstens zwei Zeilen.
-class SmileyText extends StatelessWidget {
+/// ist er groß. [klein] ist er als Zitat: höchstens zwei Zeilen. Mit [onLink]
+/// kann man Links antippen.
+class SmileyText extends StatefulWidget {
   final String text;
   final bool klein;
-  const SmileyText(this.text, {super.key, this.klein = false});
+  final void Function(Uri link)? onLink;
+  const SmileyText(this.text, {super.key, this.klein = false, this.onLink});
 
   static const _gross = 3;
   static final _emoji = RegExp(
@@ -63,16 +67,83 @@ class SmileyText extends StatelessWidget {
   }
 
   @override
+  State<SmileyText> createState() => _SmileyTextState();
+}
+
+class _SmileyTextState extends State<SmileyText> {
+  // Nur neu, wenn sich der Text ändert. Sonst ginge ein Tippen verloren, wenn
+  // der Chat gerade in diesem Moment neu gezeichnet wird.
+  var _links = <(int, int, TapGestureRecognizer)>[];
+
+  @override
+  void initState() {
+    super.initState();
+    _linksSuchen();
+  }
+
+  @override
+  void didUpdateWidget(SmileyText alt) {
+    super.didUpdateWidget(alt);
+    if (alt.text == widget.text) return;
+    _wegwerfen();
+    _linksSuchen();
+  }
+
+  @override
+  void dispose() {
+    _wegwerfen();
+    super.dispose();
+  }
+
+  void _wegwerfen() {
+    for (final (_, _, tippen) in _links) {
+      tippen.dispose();
+    }
+  }
+
+  void _linksSuchen() => _links = [
+        if (widget.onLink != null)
+          for (final link in linksFinden(widget.text))
+            (
+              link.ab,
+              link.bis,
+              TapGestureRecognizer()..onTap = () => widget.onLink?.call(link.ziel),
+            ),
+      ];
+
+  List<InlineSpan> _teile(double smiley) {
+    final teile = <InlineSpan>[];
+    var ab = 0;
+    void text(int bis) => teile.addAll(_spannen(
+        widget.text.substring(ab, bis), Smileys.muster, (m) => m[1]!, smiley));
+    for (final (von, bis, tippen) in _links) {
+      text(von);
+      teile.add(TextSpan(
+        text: widget.text.substring(von, bis),
+        style: const TextStyle(
+          decoration: TextDecoration.underline,
+          decorationColor: Colors.white,
+        ),
+        recognizer: tippen,
+      ));
+      ab = bis;
+    }
+    text(widget.text.length);
+    return teile;
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final klein = widget.klein;
     final (schrift, smiley) = klein
         ? (13.0, 18.0)
-        : istGross(text)
+        : SmileyText.istGross(widget.text)
             ? (44.0, 68.0)
             : (16.0, 24.0);
     return Text.rich(
       TextSpan(
         style: TextStyle(fontSize: schrift, color: Colors.white),
-        children: _spannen(text, Smileys.muster, (m) => m[1]!, smiley),
+        children: _teile(smiley),
       ),
       maxLines: klein ? 2 : null,
       overflow: klein ? TextOverflow.ellipsis : null,

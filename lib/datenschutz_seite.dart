@@ -11,7 +11,7 @@ class DatenschutzSeite extends StatelessWidget {
   const DatenschutzSeite({super.key});
 
   static const kontakt = 'fuchsbau.chat@gmail.com';
-  static const stand = '31. Dezember 2026';
+  static const stand = '1. Januar 2027';
 
   static const _abschnitte = [
     (
@@ -66,6 +66,13 @@ class DatenschutzSeite extends StatelessWidget {
           'ansehen“, erfährt der Dienst deine IP-Adresse und welches Video du '
           'ansiehst. Verschickst du einen Kurzlink, fragt die App vorher beim '
           'Dienst nach, wohin er führt. Sonst erfahren diese Dienste nichts.',
+    ),
+    (
+      'Links zu anderen Webseiten',
+      'Die App öffnet sie nur, wenn du sie antippst und danach noch einmal '
+          'zustimmst. Was die Webseite oder dein Browser dann speichert, kann '
+          'die App nicht beeinflussen. Mein Server erfährt nicht, was du '
+          'öffnest.',
     ),
     (
       'Alles löschen',

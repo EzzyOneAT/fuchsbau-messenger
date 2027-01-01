@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'bausteine.dart';
 import 'farben.dart';
 import 'schrift.dart';
 import 'verbindung.dart';
@@ -31,11 +32,11 @@ class _SchriftSeiteState extends State<SchriftSeite> {
                 child: MediaQuery(
                   data: MediaQuery.of(context)
                       .copyWith(textScaler: _wahl.anwenden(geraet)),
-                  child: const Column(
+                  child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      _Blase('Kannst du das gut lesen?', eigene: false),
-                      _Blase('Ja, so passt es!', eigene: true),
+                      Musterblase('Kannst du das gut lesen?', Farben.fremdeBlase),
+                      Musterblase('Ja, so passt es!', Farben.eigeneBlase, rechts: true),
                     ],
                   ),
                 ),
@@ -68,24 +69,4 @@ class _SchriftSeiteState extends State<SchriftSeite> {
       ),
     );
   }
-}
-
-class _Blase extends StatelessWidget {
-  final String text;
-  final bool eigene;
-  const _Blase(this.text, {required this.eigene});
-
-  @override
-  Widget build(BuildContext context) => Align(
-        alignment: eigene ? Alignment.centerRight : Alignment.centerLeft,
-        child: Container(
-          margin: const EdgeInsets.symmetric(vertical: 6),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(
-            color: eigene ? Farben.eigeneBlase : Farben.fremdeBlase,
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: Text(text, style: const TextStyle(color: Colors.white)),
-        ),
-      );
 }

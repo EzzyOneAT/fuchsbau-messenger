@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'bausteine.dart';
 import 'blockierte_seite.dart';
 import 'datenschutz_seite.dart';
+import 'design_seite.dart';
 import 'einladen_seite.dart';
 import 'farben.dart';
 import 'melder.dart';
@@ -267,6 +268,14 @@ class _EinstellungenSeiteState extends State<EinstellungenSeite>
                   onChanged: _sperre,
                 ),
                 ListTile(
+                  leading: const Icon(Icons.palette_outlined),
+                  title: const Text('Farben'),
+                  subtitle: Text(widget.verbindung.design.text),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () =>
+                      _oeffnen(DesignSeite(verbindung: widget.verbindung)),
+                ),
+                ListTile(
                   leading: const Icon(Icons.format_size),
                   title: const Text('Schriftgröße'),
                   subtitle: Text(widget.verbindung.schrift.text),
@@ -275,10 +284,10 @@ class _EinstellungenSeiteState extends State<EinstellungenSeite>
                       _oeffnen(SchriftSeite(verbindung: widget.verbindung)),
                 ),
                 if (_akkuFrei == false && widget.verbindung.benachrichtigungen)
-                  const ListTile(
+                  ListTile(
                     leading: Icon(Icons.battery_alert, color: Farben.fuchs),
-                    title: Text('Akkusparen bremst die App'),
-                    subtitle: Text(
+                    title: const Text('Akkusparen bremst die App'),
+                    subtitle: const Text(
                       'Antippen und erlauben, sonst kommen Nachrichten im '
                       'Hintergrund verspätet an.',
                     ),

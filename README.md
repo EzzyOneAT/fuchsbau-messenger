@@ -372,6 +372,27 @@ steht das auch im Zitat. Der Server sieht nicht, was eine Antwort ist.
 
 Der Server sieht davon nichts, denn die Namen stehen im verschlüsselten Text.
 
+## Links
+
+- Jeden Link mit `https://`, `http://` oder `www.` kann man antippen. Vorher
+  zeigt die App, zu welcher Seite er wirklich führt, und warnt bei einer
+  Adresse ohne Verschlüsselung, aus Nummern oder mit besonderen Buchstaben.
+- Geöffnet wird er im Browser des Geräts, nie in der App. Android und Windows
+  prüfen noch einmal, dass es eine Webseite ist und kein Programm.
+- „Link kopieren“ ist die einzige Ausnahme: Anderen Text aus dem Chat kann man
+  nicht kopieren.
+- Tricks wie `https://bank.at@boese.ru` lassen sich nicht antippen.
+- Vor dem Senden fallen Kennungen zum Verfolgen weg (`utm_…`, `fbclid`, …).
+
+Grenzen: Ob eine Seite harmlos ist, kann die App nicht wissen. Die Seite sieht
+deine IP-Adresse, und der Browser merkt sich den Besuch.
+
+## Farben
+
+Vier Farbschemen stehen in `lib/farben.dart` (`Farbschema`). Ein weiteres
+braucht nur dort einen neuen Eintrag. Ein Test prüft, dass man auf jedem alles
+gut lesen kann.
+
 ## Gruppen
 
 - Höchstens 20 Mitglieder. Wer sie anlegt, ist der Chef: Nur er kann einladen,
@@ -507,6 +528,13 @@ Unterschrift hat.
 | Server → App | `liste` (kontakte, anfragen, gesendet, gruppen, blockiert), `vorrat`, `fehler` |
 | Server → App | `wartend` (ids): was von mir noch nicht abgeholt ist |
 | Server → App | `nachricht` (nr, von, art, inhalt) |
+
+Wer ein Konto hat, aber eine veränderte App benutzt, kann den Server nicht
+überlasten: Liest er nicht, was er bestellt, wartet der Server mit der nächsten
+Bitte, und kleine Änderungen sind auf 200 pro Minute begrenzt.
+
+Die Python-Pakete stehen mit Prüfsumme in `server/requirements.txt`. Neue
+Fassungen holt man über `requirements.in`, wie es dort oben steht.
 
 ## Fahrplan
 

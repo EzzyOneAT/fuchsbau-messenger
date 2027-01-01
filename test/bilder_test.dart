@@ -18,6 +18,8 @@ import 'package:fuchsbau_messenger/chat_seite.dart';
 import 'package:fuchsbau_messenger/dateien.dart';
 import 'package:fuchsbau_messenger/dokument.dart';
 import 'package:fuchsbau_messenger/datenschutz_seite.dart';
+import 'package:fuchsbau_messenger/design_seite.dart';
+import 'package:fuchsbau_messenger/link_dialog.dart';
 import 'package:fuchsbau_messenger/einladen_seite.dart';
 import 'package:fuchsbau_messenger/einstellungen_seite.dart';
 import 'package:fuchsbau_messenger/farben.dart';
@@ -470,6 +472,28 @@ void _tests() {
           onAbmelden: nichts,
         ),
     'schrift': (v) => SchriftSeite(verbindung: v),
+    'farben': (v) => DesignSeite(verbindung: v),
+    for (final s in Farbschema.values.skip(1)) ...{
+      'chat_${s.name}': (v) => ChatSeite(verbindung: v, partner: anna),
+      'einstellungen_${s.name}': (v) => EinstellungenSeite(
+            konto: konto,
+            verbindung: v,
+            onKontoGeaendert: (_) => nichts(),
+            onAbmelden: nichts,
+          ),
+    },
+    'link': (_) => Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => linkFragen(
+                context,
+                Uri.parse('http://xn--sparkasse-o8a.example.org/anmelden/konto'
+                    '?seite=eine-ziemlich-lange-adresse-mit-vielen-angaben'),
+              ),
+              child: const Text('Link'),
+            ),
+          ),
+        ),
     'datenschutz': (_) => const DatenschutzSeite(),
     'profil': (v) => ProfilSeite(konto: konto, verbindung: v),
     'profil_neu': (v) => ProfilSeite(konto: konto, verbindung: v),
@@ -530,6 +554,11 @@ void _tests() {
             await v.updater.starten(File('x'));
           }
         }
+        Farben.schema = Farbschema.values.firstWhere(
+          (s) => name.endsWith('_${s.name}'),
+          orElse: () => Farbschema.fuchsbau,
+        );
+        addTearDown(() => Farben.schema = Farbschema.fuchsbau);
         rootBundle.clear(); // sonst hängt der nächste Test am alten
         final rahmen = GlobalKey();
         await tester.pumpWidget(RepaintBoundary(
@@ -549,6 +578,11 @@ void _tests() {
           await tester.longPress(find.text('Ben'));
           await tester.pump();
           expect(find.text('Kontakt löschen'), findsOneWidget);
+        }
+        if (name == 'link') {
+          await tester.tap(find.text('Link'));
+          await tester.pump();
+          expect(find.textContaining('Achtung:'), findsNWidgets(2));
         }
         if (name == 'smileys') {
           await tester.pump();

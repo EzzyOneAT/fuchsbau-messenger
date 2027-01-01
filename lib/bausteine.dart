@@ -160,6 +160,28 @@ class Profilbild extends StatelessWidget {
   }
 }
 
+/// Eine Sprechblase zum Ausprobieren von Schrift und Farben.
+class Musterblase extends StatelessWidget {
+  final String text;
+  final Color farbe;
+  final bool rechts;
+  const Musterblase(this.text, this.farbe, {super.key, this.rechts = false});
+
+  @override
+  Widget build(BuildContext context) => Align(
+        alignment: rechts ? Alignment.centerRight : Alignment.centerLeft,
+        child: Container(
+          margin: const EdgeInsets.symmetric(vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: farbe,
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Text(text, style: const TextStyle(color: Colors.white)),
+        ),
+      );
+}
+
 /// Der Fuchs aus dem Hintergrundbild, aus Linien gezeichnet.
 class Fuchs extends StatelessWidget {
   final double breite;
@@ -168,12 +190,13 @@ class Fuchs extends StatelessWidget {
   @override
   Widget build(BuildContext context) => CustomPaint(
         size: Size(breite, breite * 0.94),
-        painter: const _FuchsMaler(),
+        painter: _FuchsMaler(Farben.fuchs),
       );
 }
 
 class _FuchsMaler extends CustomPainter {
-  const _FuchsMaler();
+  const _FuchsMaler(this.akzent);
+  final Color akzent;
 
   // Punkte von 0 bis 1. Die rechte Hälfte ist gespiegelt.
   static const _ohr = Offset(0.09, 0);
@@ -200,13 +223,13 @@ class _FuchsMaler extends CustomPainter {
 
       canvas.drawPath(
         Path()..addPolygon([p(_ohr), p(_innen), p(_auge)], true),
-        Paint()..color = Farben.fuchs.withValues(alpha: 0.25),
+        Paint()..color = akzent.withValues(alpha: 0.25),
       );
-      strecke(_ohr, _innen, Farben.fuchs);
-      strecke(_ohr, _auge, Farben.fuchs);
-      strecke(_ohr, _wange, Farben.fuchs);
-      strecke(_wange, _auge, Farben.fuchs);
-      strecke(_wange, _kiefer, Farben.fuchs);
+      strecke(_ohr, _innen, akzent);
+      strecke(_ohr, _auge, akzent);
+      strecke(_ohr, _wange, akzent);
+      strecke(_wange, _auge, akzent);
+      strecke(_wange, _kiefer, akzent);
       strecke(_innen, _auge, Farben.minze);
       strecke(_innen, _stirn, Farben.minze);
       strecke(_stirn, _auge, Farben.minze);
@@ -214,11 +237,11 @@ class _FuchsMaler extends CustomPainter {
       strecke(_kiefer, _nase, Farben.minze);
       strecke(_auge, const Offset(0.5, 0.55), Farben.minze);
       for (final o in [_ohr, _innen, _wange]) {
-        canvas.drawCircle(p(o), size.width * 0.022, Paint()..color = Farben.fuchs);
+        canvas.drawCircle(p(o), size.width * 0.022, Paint()..color = akzent);
       }
     }
   }
 
   @override
-  bool shouldRepaint(_FuchsMaler alt) => false;
+  bool shouldRepaint(_FuchsMaler alt) => akzent != alt.akzent;
 }

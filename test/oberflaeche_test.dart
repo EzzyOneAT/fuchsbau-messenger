@@ -15,10 +15,12 @@ import 'package:fuchsbau_messenger/blockierte_seite.dart';
 import 'package:fuchsbau_messenger/chat_seite.dart';
 import 'package:fuchsbau_messenger/code.dart';
 import 'package:fuchsbau_messenger/dateien.dart';
+import 'package:fuchsbau_messenger/design_seite.dart';
 import 'package:fuchsbau_messenger/dokument.dart';
 import 'package:fuchsbau_messenger/datenschutz_seite.dart';
 import 'package:fuchsbau_messenger/einstellungen_seite.dart';
 import 'package:fuchsbau_messenger/schrift.dart';
+import 'package:fuchsbau_messenger/farben.dart';
 import 'package:fuchsbau_messenger/frist.dart';
 import 'package:fuchsbau_messenger/gruppe.dart';
 import 'package:fuchsbau_messenger/koppeln_seite.dart';
@@ -367,6 +369,157 @@ void _tests() {
     await aufhoeren(tester, v);
   });
 
+  testWidgets('Links: antippen, Warnung, öffnen oder kopieren', (tester) async {
+    const text = 'Schau :fuchs: https://example.org/a?b=1. '
+        'Nicht javascript:alert(1) oder https://bank.at@boese.ru/x';
+    final krypto = (await tester.runAsync(() {
+      final jetzt = DateTime.now().toUtc();
+      return Krypto.neu(Tresor.imSpeicher({
+        'chat/$partner/nachricht-0': Uint8List.fromList(utf8.encode(jsonEncode(
+          Nachricht(
+            id: 'nachricht-0',
+            nr: 0,
+            eigene: false,
+            text: text,
+            zeit: jetzt,
+            ablauf: jetzt.add(Frist.laengste),
+          ).zuJson(),
+        ))),
+      }));
+    }))!;
+    final geoeffnet = <Object?>[];
+    final kopiert = <Object?>[];
+    final bote = tester.binding.defaultBinaryMessenger;
+    const kanal = MethodChannel('fuchsbau/melder');
+    bote
+      ..setMockMethodCallHandler(kanal, (ruf) async {
+        if (ruf.method == 'webseite') geoeffnet.add(ruf.arguments);
+        return ruf.method == 'webseite';
+      })
+      ..setMockMethodCallHandler(SystemChannels.platform, (ruf) async {
+        if (ruf.method == 'Clipboard.setData') {
+          kopiert.add((ruf.arguments as Map)['text']);
+        }
+        return null;
+      });
+    addTearDown(() => bote
+      ..setMockMethodCallHandler(kanal, null)
+      ..setMockMethodCallHandler(SystemChannels.platform, null));
+    final v = _MitKontakt()..starten(testKonto(krypto), krypto);
+    await tester.pumpWidget(
+      MaterialApp(home: ChatSeite(verbindung: v, partner: partner)),
+    );
+    await warten(tester);
+
+    final link = find.textRange.ofSubstring('https://example.org/a?b=1');
+    await tester.tapOnText(link);
+    await tester.pumpAndSettle();
+    expect(find.text('example.org'), findsOneWidget);
+    expect(find.textContaining('Achtung:'), findsNothing);
+    expect(geoeffnet, isEmpty); // erst nach dem Ja
+    await tester.tap(find.text('Abbrechen'));
+    await tester.pumpAndSettle();
+    expect([...geoeffnet, ...kopiert], isEmpty);
+
+    await tester.tapOnText(link);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Link kopieren'));
+    await tester.pumpAndSettle();
+    expect(kopiert, ['https://example.org/a?b=1']);
+    expect(geoeffnet, isEmpty);
+
+    await tester.tapOnText(link);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Öffnen'));
+    await tester.pumpAndSettle();
+    expect(geoeffnet, ['https://example.org/a?b=1']);
+
+    // Auf allem anderen passiert nichts.
+    for (final anderes in ['Schau', 'javascript', 'boese.ru']) {
+      await tester.tapOnText(find.textRange.ofSubstring(anderes));
+      await tester.pumpAndSettle();
+      expect(find.text('Du verlässt den Fuchsbau'), findsNothing, reason: anderes);
+    }
+    await aufhoeren(tester, v);
+  });
+
+  testWidgets('Farben: wählen, gilt sofort überall und bleibt', (tester) async {
+    addTearDown(() => Farben.schema = Farbschema.fuchsbau);
+    tester.view
+      ..physicalSize = const Size(800, 1600) // Alle auf einmal zu sehen
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final krypto = (await tester.runAsync(() => Krypto.neu(Tresor.imSpeicher())))!;
+    final konto = testKonto(krypto);
+    final v = _MitKontakt()..starten(konto, krypto);
+    final farben = ValueNotifier(Farben.schema);
+    // Dasselbe macht main.dart.
+    v.addListener(() {
+      if (farbenWechseln(v.design)) farben.value = Farben.schema;
+    });
+    await tester.pumpWidget(ValueListenableBuilder(
+      valueListenable: farben,
+      builder: (_, _, _) => MaterialApp(
+        theme: fuchsbauDesign(),
+        home: ChatSeite(verbindung: v, partner: partner),
+      ),
+    ));
+    await warten(tester);
+    bool leiste(Farbschema schema) => tester
+        .widgetList<Container>(find.byType(Container, skipOffstage: false))
+        .any((c) => c.color == schema.leiste);
+    expect(leiste(Farbschema.fuchsbau), isTrue);
+    unawaited(tester.state<NavigatorState>(find.byType(Navigator)).push(
+          MaterialPageRoute<void>(builder: (_) => DesignSeite(verbindung: v)),
+        ));
+    await tester.pumpAndSettle();
+    for (final schema in Farbschema.values.reversed) {
+      await tester.tap(find.text(schema.text));
+      await warten(tester);
+      await tester.pumpAndSettle();
+      expect(v.design, schema);
+      // Auch die Seite darunter hat schon die neuen Farben.
+      expect(leiste(schema), isTrue, reason: schema.text);
+      final design = Theme.of(tester.element(find.byType(DesignSeite)));
+      expect(design.colorScheme.primary, schema.akzent);
+      expect(design.scaffoldBackgroundColor, schema.hintergrund);
+    }
+    await v.designSetzen(Farbschema.axolotl);
+    final danach = Verbindung()..starten(konto, krypto);
+    expect(danach.design, Farbschema.axolotl);
+    danach.allesVergessen();
+    expect(danach.design, Farbschema.fuchsbau);
+    danach.beenden();
+    await aufhoeren(tester, v);
+  });
+
+  test('Farben: Jede Schrift ist gut zu lesen', () {
+    double kontrast(Color a, Color b) {
+      final (x, y) = (a.computeLuminance() + 0.05, b.computeLuminance() + 0.05);
+      return x > y ? x / y : y / x;
+    }
+
+    for (final s in Farbschema.values) {
+      for (final (schrift, grund) in [
+        (Colors.white, s.eigeneBlase),
+        (Colors.white, s.fremdeBlase),
+        (s.akzent, s.hintergrund),
+        (s.akzent, s.leiste),
+        (s.akzent, s.karte),
+        (s.akzent, s.fremdeBlase),
+        (s.aufAkzent, s.akzent),
+        for (final grund in [s.hintergrund, s.leiste, s.karte]) ...[
+          (Farben.leise, grund),
+          (Farben.warnung, grund),
+          (Farben.minze, grund),
+        ],
+      ]) {
+        expect(kontrast(schrift, grund), greaterThan(4.5),
+            reason: '${s.text}: $schrift auf $grund');
+      }
+    }
+  });
+
   testWidgets('Schriftgröße: wählen, gilt überall und bleibt', (tester) async {
     final krypto = (await tester.runAsync(() => Krypto.neu(Tresor.imSpeicher())))!;
     final konto = testKonto(krypto);
@@ -701,6 +854,8 @@ void _tests() {
     await tester.tap(smiley('fuchs cool'));
     await tester.tap(smiley('fuchs cool'));
     await tester.scrollUntilVisible(smiley('revolver'), 40, scrollable: gitter);
+    await tester.ensureVisible(smiley('revolver'));
+    await tester.pump();
     await tester.tap(smiley('revolver'));
     await tester.pump();
     // Im Feld ist jeder ein Bild und mit einem Druck wieder weg.
