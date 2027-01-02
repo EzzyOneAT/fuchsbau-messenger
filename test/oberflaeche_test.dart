@@ -21,6 +21,7 @@ import 'package:fuchsbau_messenger/datenschutz_seite.dart';
 import 'package:fuchsbau_messenger/einstellungen_seite.dart';
 import 'package:fuchsbau_messenger/schrift.dart';
 import 'package:fuchsbau_messenger/farben.dart';
+import 'package:fuchsbau_messenger/film_seite.dart';
 import 'package:fuchsbau_messenger/frist.dart';
 import 'package:fuchsbau_messenger/gruppe.dart';
 import 'package:fuchsbau_messenger/koppeln_seite.dart';
@@ -30,8 +31,10 @@ import 'package:fuchsbau_messenger/krypto/tresor.dart';
 import 'package:fuchsbau_messenger/kontakte_seite.dart';
 import 'package:fuchsbau_messenger/leitung.dart';
 import 'package:fuchsbau_messenger/qr_bild.dart';
+import 'package:fuchsbau_messenger/quelle.dart';
 import 'package:fuchsbau_messenger/melder.dart';
 import 'package:fuchsbau_messenger/modelle.dart';
+import 'package:fuchsbau_messenger/mp4.dart';
 import 'package:fuchsbau_messenger/nachricht.dart';
 import 'package:fuchsbau_messenger/neues.dart';
 import 'package:fuchsbau_messenger/profil_seite.dart';
@@ -120,6 +123,29 @@ class _MitKontakt extends Verbindung {
     dokumente.add(dokument);
     return null;
   }
+
+  final videos = <({Uint8List bytes, Duration dauer, String text})>[];
+  @override
+  Future<String?> videoSenden(
+    String chat,
+    String text,
+    SauberesVideo video, {
+    String? antwortAuf,
+    void Function(double wert)? fortschritt,
+  }) async {
+    fortschritt?.call(0.5);
+    if (fehler != null) return fehler;
+    videos.add((
+      bytes: await video.lesen(0, video.laenge),
+      dauer: video.dauer,
+      text: text,
+    ));
+    return null;
+  }
+
+  final geholt = <String>[];
+  @override
+  Future<void> videoHolen(String code, Nachricht n) async => geholt.add(n.id);
 
   final gesehen = <String>[];
   @override
@@ -840,7 +866,7 @@ void _tests() {
     );
     await tester.enterText(find.byType(TextField), 'Hallo ');
     await tester.pump();
-    expect(find.byTooltip('Bild oder Dokument senden'), findsNothing); // macht Platz
+    expect(find.byTooltip('Bild, Video oder Dokument senden'), findsNothing); // macht Platz
     await tester.tap(find.byTooltip('Smileys'));
     await tester.pumpAndSettle();
     Finder smiley(String name) => find.descendant(
@@ -1132,7 +1158,7 @@ void _tests() {
       (null, 'Senden'),
     ]) {
       await meldungWeg(tester);
-      await tester.tap(find.byTooltip('Bild oder Dokument senden'));
+      await tester.tap(find.byTooltip('Bild, Video oder Dokument senden'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Dokument (PDF, Word, Excel)'));
       await tester.pump(const Duration(seconds: 1));
@@ -1160,8 +1186,8 @@ void _tests() {
       await tester.pumpAndSettle();
       expect(find.textContaining('NICHT mehr von selbst'), findsOneWidget);
       await tester.tap(find.text('Speichern'));
-      await tester.pumpAndSettle();
-      for (var i = 0; i < 5; i++) {
+      // Nicht zu lange: Die Meldung verschwindet nach vier Sekunden wieder.
+      for (var i = 0; i < 5 && find.byType(SnackBar).evaluate().isEmpty; i++) {
         await warten(tester);
       }
     }
@@ -1176,6 +1202,256 @@ void _tests() {
     expect(gespeichert.single['name'], 'Datei 0.pdf');
     expect(gespeichert.single['inhalt'], pdf);
     expect(v.gesehen, ['nachricht-0']);
+    await aufhoeren(tester, v);
+  });
+
+  testWidgets('Video: auswählen, kürzen, senden', (tester) async {
+    final bote = tester.binding.defaultBinaryMessenger;
+    const kanal = MethodChannel('fuchsbau/film');
+    final film = File('test/daten/geheim.mp4').readAsBytesSync();
+    Object? wahl;
+    final rufe = <String>[];
+    bote.setMockMethodCallHandler(kanal, (ruf) async {
+      rufe.add(ruf.method);
+      switch (ruf.method) {
+        case 'waehlen':
+          final w = wahl;
+          if (w is PlatformException) throw w;
+          return w;
+        case 'lesen':
+          final [ab as int, anzahl as int] = ruf.arguments as List;
+          return Uint8List.sublistView(film, ab, ab + anzahl);
+      }
+      return null;
+    });
+    addTearDown(() => bote.setMockMethodCallHandler(kanal, null));
+
+    final krypto = (await tester.runAsync(() => Krypto.neu(Tresor.imSpeicher())))!;
+    final v = _MitKontakt()..starten(testKonto(krypto), krypto);
+    await tester.pumpWidget(
+      MaterialApp(home: ChatSeite(verbindung: v, partner: partner)),
+    );
+    await warten(tester);
+
+    Future<void> waehlen() async {
+      await meldungWeg(tester);
+      await tester.tap(find.byTooltip('Bild, Video oder Dokument senden'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Video'));
+      await tester.pump(const Duration(seconds: 1));
+      await warten(tester);
+    }
+
+    await waehlen(); // doch nicht
+    expect(find.byType(FilmSeite), findsNothing);
+    wahl = PlatformException(code: 'x', message: 'Liegt es nur in der Cloud?');
+    await waehlen();
+    expect(find.textContaining('in der Cloud'), findsOneWidget);
+    wahl = {'laenge': 1000, 'verkleinerbar': true}; // abgeschnitten
+    await waehlen();
+    expect(find.byType(FilmSeite), findsNothing);
+    expect(find.byType(SnackBar), findsOneWidget);
+    expect(rufe.where((r) => r == 'freigeben'), hasLength(3));
+
+    // Unverändert, aber erst klappt das Senden nicht.
+    wahl = {'laenge': film.length, 'verkleinerbar': true};
+    await waehlen();
+    expect(find.text('Video an Anna'), findsOneWidget);
+    expect(find.text('Länge 0:04'), findsOneWidget);
+    expect(find.textContaining('Ort, Datum'), findsOneWidget);
+    v.fehler = 'Gerade ist niemand da.';
+    await tester.enterText(find.byType(TextField), ' Schau ');
+    await tester.tap(find.byTooltip('Video senden'));
+    await warten(tester);
+    expect(find.byType(FilmSeite), findsOneWidget); // noch nichts verloren
+    expect(find.text('Gerade ist niemand da.'), findsOneWidget);
+    v.fehler = null;
+
+    // Den Anfang nach rechts ziehen: Er springt zu einer möglichen Stelle.
+    final leiste = tester.getRect(find.byType(RangeSlider));
+    await tester.dragFrom(
+      Offset(leiste.left + 24, leiste.center.dy),
+      Offset((leiste.width - 48) * 0.45, 0),
+    );
+    await warten(tester);
+    expect(find.text('Von 0:02'), findsOneWidget);
+    expect(find.text('Länge 0:02'), findsOneWidget);
+    expect(rufe, contains('standbild'));
+    ScaffoldMessenger.of(tester.element(find.byType(FilmSeite))).clearSnackBars();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Video senden'));
+    for (var i = 0; i < 5; i++) {
+      await warten(tester);
+    }
+    await tester.pumpAndSettle();
+    expect(find.byType(FilmSeite), findsNothing);
+    expect(v.videos.single.text, 'Schau');
+    expect(v.videos.single.dauer, const Duration(seconds: 2));
+    expect(latin1.decode(v.videos.single.bytes), isNot(contains('GEHEIM')));
+    expect(rufe, isNot(contains('verkleinern')));
+    await aufhoeren(tester, v);
+  });
+
+  testWidgets('Video verkleinern: Auftrag stimmt, der Ton bleibt', (tester) async {
+    final bote = tester.binding.defaultBinaryMessenger;
+    const kanal = MethodChannel('fuchsbau/film');
+    Map<Object?, Object?>? auftrag;
+    final bereit = Completer<int?>();
+    late Uint8List klein;
+    final gesendet = <SauberesVideo>[];
+    final film = (await tester.runAsync(() async {
+      // Tut so, als wäre es ein großes Video.
+      final roh = File('test/daten/geheim.mp4').readAsBytesSync();
+      final d = ByteData.sublistView(roh);
+      for (var i = 0; i + 82 < roh.length; i++) {
+        if (latin1.decode(roh.sublist(i, i + 4)) == 'avc1' && d.getUint16(i + 28) == 192) {
+          d
+            ..setUint16(i + 28, 3840)
+            ..setUint16(i + 30, 2160);
+        }
+      }
+      final f = await Film.lesen(BytesQuelle(roh));
+      final s = await f.saeubern();
+      klein = await s.lesen(0, s.laenge);
+      return f;
+    }))!;
+    bote.setMockMethodCallHandler(kanal, (ruf) async {
+      if (ruf.method == 'verkleinern') {
+        auftrag = ruf.arguments as Map<Object?, Object?>;
+        return bereit.future;
+      }
+      if (ruf.method == 'kleinLesen') {
+        final [ab as int, anzahl as int] = ruf.arguments as List;
+        return Uint8List.sublistView(klein, ab, ab + anzahl);
+      }
+      return null;
+    });
+    addTearDown(() => bote.setMockMethodCallHandler(kanal, null));
+    await tester.pumpWidget(MaterialApp(
+      home: FilmSeite(
+        film: film,
+        verkleinerbar: true,
+        empfaenger: 'Anna',
+        senden: (video, _, _) async {
+          gesendet.add(video);
+          return null;
+        },
+      ),
+    ));
+    await tester.pump();
+    final fullHd = find.textContaining('Full HD');
+    await tester.scrollUntilVisible(fullHd, 100, scrollable: find.byType(Scrollable).first);
+    await tester.tap(fullHd);
+    await tester.pump();
+    await tester.tap(find.byTooltip('Video senden'));
+    await tester.pump();
+    expect(find.textContaining('Wird verkleinert'), findsOneWidget);
+    expect(find.text('Abbrechen'), findsOneWidget);
+    // Hochkant gefilmt liegt das Bild trotzdem quer in der Datei.
+    expect((auftrag!['breite'], auftrag!['hoehe']), (1920, 1080));
+    expect((auftrag!['von'], auftrag!['bis']), (0, 4000000));
+    bereit.complete(klein.length);
+    await warten(tester);
+    expect(gesendet.single.dauer, const Duration(seconds: 4));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Video ansehen: erst laden, zählt erst, wenn es läuft', (tester) async {
+    final bote = tester.binding.defaultBinaryMessenger;
+    const kanal = MethodChannel('fuchsbau/film');
+    final film = File('test/daten/geheim.mp4').readAsBytesSync();
+    late int laenge;
+    late Nachricht n;
+    final krypto = (await tester.runAsync(() async {
+      final tresor = Tresor.imSpeicher();
+      final d = await Dateien(tresor.dateiOrdner).ablegen(partner, 'nachricht-1', film);
+      // Ein Absender mit veränderter App: Das Video ist nicht gesäubert.
+      n = nachricht(
+        1,
+        anhang: Videodatei(
+          schluessel: d.schluessel,
+          stuecke: d.stuecke,
+          groesse: film.length,
+          da: true,
+          breite: 108,
+          hoehe: 192,
+          dauer: const Duration(seconds: 4),
+        ),
+      );
+      final fehlt = nachricht(2, anhang: n.anhang!.fehlend());
+      final krypto = await Krypto.neu(tresor);
+      await tresor.transaktion(() async {
+        for (final x in [n, fehlt]) {
+          tresor.schreiben('chat/$partner/${x.id}', eintrag(x));
+        }
+      });
+      laenge = (await (await Film.lesen(BytesQuelle(film))).saeubern()).laenge;
+      return krypto;
+    }))!;
+    addTearDown(() => krypto.tresor.dateiOrdner.deleteSync(recursive: true));
+    final v = _MitKontakt()..starten(testKonto(krypto), krypto);
+
+    /// Spielt das Gerät nach: fragt Dart und wartet auf die Antwort.
+    Future<Object?> fragen(String was, [Object? mit]) async {
+      final fertig = Completer<Object?>();
+      await bote.handlePlatformMessage(
+        kanal.name,
+        kanal.codec.encodeMethodCall(MethodCall(was, mit)),
+        (a) => fertig.complete(a == null ? null : kanal.codec.decodeEnvelope(a)),
+      );
+      return fertig.future;
+    }
+
+    Completer<void>? zu;
+    final laengen = <Object?>[];
+    bote.setMockMethodCallHandler(kanal, (ruf) async {
+      if (ruf.method == 'abspielen') {
+        laengen.add(ruf.arguments);
+        zu = Completer();
+        await zu!.future;
+      }
+      if (ruf.method == 'schliessen' && !(zu?.isCompleted ?? true)) zu!.complete();
+      return null;
+    });
+    addTearDown(() => bote.setMockMethodCallHandler(kanal, null));
+    await tester.pumpWidget(
+      MaterialApp(home: ChatSeite(verbindung: v, partner: partner)),
+    );
+    await warten(tester);
+    expect(v.gesehen, isEmpty);
+    expect(find.textContaining('0:04 · '), findsNWidgets(2));
+
+    await tester.tap(find.text('Video laden'));
+    await warten(tester);
+    expect(v.geholt, ['nachricht-2']);
+
+    // Das Gerät kann es nicht: Dann ist nichts verloren.
+    await tester.tap(find.text('Video ansehen'));
+    await warten(tester);
+    expect(laengen, [laenge]); // die gesäuberte Fassung
+    zu!.completeError(PlatformException(code: 'film', message: 'Geht hier nicht.'));
+    await warten(tester);
+    expect(find.text('Geht hier nicht.'), findsOneWidget);
+    expect(v.nachricht(partner, n.id)!.gesehen, isFalse);
+
+    await meldungWeg(tester);
+    await tester.tap(find.text('Video ansehen'));
+    await warten(tester);
+    final bytes = await tester.runAsync(() => fragen('daten', [0, laenge]));
+    expect(latin1.decode(bytes! as Uint8List), isNot(contains('GEHEIM')));
+    expect(v.nachricht(partner, n.id)!.gesehen, isFalse);
+    expect(await tester.runAsync(() => fragen('bereit')), isTrue);
+    await warten(tester);
+    final jetzt = v.nachricht(partner, n.id)!;
+    expect(jetzt.gesehen, isTrue);
+    // Fünf Minuten und die Länge des Videos
+    expect(v.rest(jetzt).inSeconds, inInclusiveRange(295, 304));
+
+    // Löscht es sich, geht auch das Fenster zu.
+    await tester.runAsync(() => v.chatGeschlossen());
+    await warten(tester);
+    expect(v.nachricht(partner, n.id), isNull);
+    expect(zu!.isCompleted, isTrue);
     await aufhoeren(tester, v);
   });
 
@@ -1374,7 +1650,7 @@ void _tests() {
     await tester.pumpWidget(
       MaterialApp(home: ChatSeite(verbindung: v, partner: partner)),
     );
-    expect(find.byTooltip('Bild oder Dokument senden'), findsOneWidget);
+    expect(find.byTooltip('Bild, Video oder Dokument senden'), findsOneWidget);
     expect(find.byTooltip('Foto aufnehmen'), findsNothing);
     await aufhoeren(tester, v);
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
@@ -1886,7 +2162,13 @@ void _tests() {
     final jetzt = DateTime.now().toUtc();
     final krypto = (await tester.runAsync(() {
       Uint8List bytes(Object json) => utf8.encode(jsonEncode(json));
-      Uint8List n(String id, int minuten, {bool gesehen = true}) => bytes(
+      Uint8List n(
+        String id,
+        int minuten, {
+        bool gesehen = true,
+        bool hinweis = false,
+      }) =>
+          bytes(
             Nachricht(
               id: id,
               nr: 1,
@@ -1895,6 +2177,7 @@ void _tests() {
               zeit: jetzt.subtract(Duration(minutes: minuten)),
               ablauf: jetzt.add(const Duration(hours: 1)),
               gesehen: gesehen,
+              istHinweis: hinweis,
             ).zuJson(),
           );
       return Krypto.neu(Tresor.imSpeicher({
@@ -1910,6 +2193,9 @@ void _tests() {
           mitglieder: [Mitglied(ben, 'Ben', Dabei.ja)],
         ).zuJson()),
         'chat/$clara/c1': n('c1', 30),
+        // Nur technisch: Anna hat sich nie gemeldet. Ben hat angerufen.
+        'chat/$anna/a1': n('Eine Nachricht war ungültig.', 1, hinweis: true),
+        'chat/$ben/e1': n('Verpasster Anruf um 12:00 Uhr', 25, hinweis: true),
         'chat/$bau/b1': n('b1', 20),
         // Kam gerade erst an, geschrieben wurde es schon vor Stunden.
         'chat/$dora/d1': n('d1', 300, gesehen: false),
@@ -1942,7 +2228,7 @@ void _tests() {
       return da.keys.toList()..sort((a, b) => da[a]!.compareTo(da[b]!));
     }
 
-    expect(reihe(), ['Aktuell', 'Dora', 'Runde', 'Clara', 'Kontakte', 'Anna', 'Ben']);
+    expect(reihe(), ['Aktuell', 'Dora', 'Runde', 'Ben', 'Clara', 'Kontakte', 'Anna']);
     // Gelöscht: Dann verrät auch die Reihenfolge nichts mehr.
     await tester.runAsync(() => krypto.tresor.transaktion(() async {
           for (final name in krypto.tresor.namen('chat/')) {

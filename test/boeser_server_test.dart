@@ -21,8 +21,10 @@ import 'package:fuchsbau_messenger/krypto/krypto.dart';
 import 'package:fuchsbau_messenger/krypto/tresor.dart';
 import 'package:fuchsbau_messenger/leitung.dart';
 import 'package:fuchsbau_messenger/modelle.dart';
+import 'package:fuchsbau_messenger/mp4.dart';
 import 'package:fuchsbau_messenger/nachricht.dart';
 import 'package:fuchsbau_messenger/postfach.dart';
+import 'package:fuchsbau_messenger/quelle.dart';
 import 'package:fuchsbau_messenger/sicherung.dart';
 import 'package:fuchsbau_messenger/status.dart';
 import 'package:fuchsbau_messenger/ton.dart';
@@ -696,6 +698,75 @@ void main() {
       expect(dateienVon(b), isEmpty);
       await warte(() => amServer().isEmpty);
       bericht.zeile('OK  Bild nach dem Lesen: überall gelöscht');
+    });
+  });
+
+  group('Videos', () {
+    List<FileSystemEntity> amServer() =>
+        Directory('${ordner.path}/dateien').listSync();
+    Future<SauberesVideo> video() async => (await Film.lesen(
+          await DateiQuelle.oeffnen('test/daten/geheim.mp4'),
+        ))
+            .saeubern();
+
+    test('Kommt erst nach dem Antippen, unverändert, und ist danach weg', () async {
+      final (a, b) = await zweiFreunde();
+      final v = await video();
+      final bytes = await v.lesen(0, v.laenge);
+      final werte = <double>[];
+      expect(
+        await a.verbindung
+            .videoSenden(b.code, 'Schau mal', v, fortschritt: werte.add),
+        isNull,
+      );
+      await v.schliessen();
+      expect(werte, isNotEmpty);
+      await warte(() => b.verbindung.chat(a.code).isNotEmpty);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      Nachricht n() => b.verbindung.chat(a.code).single;
+      expect(n().text, 'Schau mal');
+      expect(n().anhang!.da, isFalse); // nichts von selbst geladen
+      expect(b.verbindung.fortschritt(n().id), isNull);
+      expect(amServer(), hasLength(1));
+
+      await b.verbindung.videoHolen(a.code, n());
+      await warte(() => n().anhang!.da);
+      await warte(() => amServer().isEmpty);
+      final da = await b.verbindung.videoOeffnen(a.code, n());
+      expect(await da.lesen(0, da.laenge), bytes);
+      await da.schliessen();
+
+      // Ansehen: Der Absender verliert seine Kopie, hier läuft die Zeit.
+      expect(await b.verbindung.bildAngesehen(a.code, n().id), isTrue);
+      await warte(() => a.chatMit(b).isEmpty);
+      expect(b.verbindung.rest(n()).inSeconds, lessThan(310));
+      b.verbindung.chatGeoeffnet(a.code);
+      await b.verbindung.chatGeschlossen();
+      expect(b.chatMit(a), isEmpty);
+      bericht.zeile('OK  Video: erst nach dem Antippen geladen, danach überall weg');
+    });
+
+    test('Abbruch beim Laden: geht von selbst weiter', () async {
+      final (a, b) = await zweiFreunde();
+      // Groß genug für viele Stücke. Der Inhalt ist hier egal.
+      final gross = _Rauschen(1200 * 1000, await video());
+      await a.verbindung.videoSenden(b.code, '', gross);
+      await warte(() => b.verbindung.chat(a.code).isNotEmpty);
+      var geholt = 0;
+      spion.zurApp = (p) =>
+          p['typ'] == 'datei_stueck' && ++geholt > 10 ? [] : [p];
+      await b.verbindung.videoHolen(a.code, b.verbindung.chat(a.code).single);
+      await warte(() => geholt > 10);
+      b.verbindung.stoppen();
+      spion.zurApp = (p) => [p];
+      b.verbindung.starten(b.konto, b.krypto);
+      await warte(() => b.verbindung.chat(a.code).single.anhang!.da);
+      // Kein echtes Video: Der Player bekommt es nie zu sehen.
+      await expectLater(
+        b.verbindung.videoOeffnen(a.code, b.verbindung.chat(a.code).single),
+        throwsA(isA<FilmFehler>()),
+      );
+      bericht.zeile('OK  Video: Abbruch beim Laden, falsches Video abgelehnt');
     });
   });
 
@@ -2198,4 +2269,28 @@ void main() {
       await fuchs.exitCode.timeout(const Duration(seconds: 20));
     }
   }, timeout: const Timeout(Duration(minutes: 3)));
+}
+
+/// Gibt sich als Video aus, ist aber nur Zufall.
+class _Rauschen implements SauberesVideo {
+  _Rauschen(int laenge, this._echt) : _bytes = Tresor.zufall(laenge);
+  final Uint8List _bytes;
+  final SauberesVideo _echt;
+
+  @override
+  int get laenge => _bytes.length;
+  @override
+  int get breite => _echt.breite;
+  @override
+  int get hoehe => _echt.hoehe;
+  @override
+  Duration get dauer => _echt.dauer;
+  @override
+  Future<Uint8List> lesen(int ab, int anzahl) async =>
+      Uint8List.sublistView(_bytes, ab, ab + anzahl);
+  @override
+  Future<void> schliessen() => _echt.schliessen();
+
+  @override
+  dynamic noSuchMethod(Invocation aufruf) => super.noSuchMethod(aufruf);
 }

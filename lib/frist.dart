@@ -21,6 +21,9 @@ enum Frist {
 
   /// So lange kann man ein Bild ansehen, bevor es sich löscht.
   static const bildzeit = Duration(seconds: 10);
+
+  /// So viel Zeit hat man bei einem Video zusätzlich zu seiner Länge.
+  static const videozeit = Duration(minutes: 5);
 }
 
 /// Restzeit als kurzer Text, z. B. „noch 23 Std“ oder „noch 45 Sek“.

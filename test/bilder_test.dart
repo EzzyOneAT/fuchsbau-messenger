@@ -23,6 +23,7 @@ import 'package:fuchsbau_messenger/link_dialog.dart';
 import 'package:fuchsbau_messenger/einladen_seite.dart';
 import 'package:fuchsbau_messenger/einstellungen_seite.dart';
 import 'package:fuchsbau_messenger/farben.dart';
+import 'package:fuchsbau_messenger/film_seite.dart';
 import 'package:fuchsbau_messenger/gruppe.dart';
 import 'package:fuchsbau_messenger/gruppe_seite.dart';
 import 'package:fuchsbau_messenger/hinzufuegen_seite.dart';
@@ -32,9 +33,11 @@ import 'package:fuchsbau_messenger/koppelung.dart';
 import 'package:fuchsbau_messenger/krypto/krypto.dart';
 import 'package:fuchsbau_messenger/krypto/tresor.dart';
 import 'package:fuchsbau_messenger/modelle.dart';
+import 'package:fuchsbau_messenger/mp4.dart';
 import 'package:fuchsbau_messenger/nachricht.dart';
 import 'package:fuchsbau_messenger/neues.dart';
 import 'package:fuchsbau_messenger/profil_seite.dart';
+import 'package:fuchsbau_messenger/quelle.dart';
 import 'package:fuchsbau_messenger/profilbilder.dart';
 import 'package:fuchsbau_messenger/schrift_seite.dart';
 import 'package:fuchsbau_messenger/server_seite.dart';
@@ -131,6 +134,7 @@ void _tests() {
     bool blockiert = false,
     bool smileys = false,
     bool dokumente = false,
+    bool videos = false,
   }) async {
     final krypto = (await tester.runAsync(() {
       final jetzt = DateTime.now().toUtc();
@@ -159,6 +163,15 @@ void _tests() {
             da: da,
             name: name,
             format: format,
+          );
+      Videodatei video({required bool da}) => Videodatei(
+            schluessel: Uint8List(32),
+            stuecke: 767,
+            groesse: 31410000,
+            da: da,
+            breite: 1920,
+            hoehe: 1080,
+            dauer: const Duration(seconds: 64),
           );
       Nachricht ton(int nr, bool eigene, {required bool da}) => Nachricht(
             id: 'nachricht-$nr',
@@ -250,6 +263,11 @@ void _tests() {
               ton(7, false, da: true),
               ton(8, true, da: true),
               ton(9, false, da: false),
+            ],
+            if (videos) ...[
+              n(7, false, 'Meine neue Tastatur', 2, anhang: video(da: false)),
+              n(8, false, '', 1, anhang: video(da: true)),
+              n(9, true, 'Das vom Ausflug', 1, anhang: video(da: true)),
             ],
             if (dokumente) ...[
               n(7, false, '', 3,
@@ -379,6 +397,21 @@ void _tests() {
       ];
   }
 
+  late final Film film;
+  setUpAll(() async {
+    // Tut so, als hätte das kleine Testvideo Full HD.
+    final roh = File('test/daten/hdr.mp4').readAsBytesSync();
+    final d = ByteData.sublistView(roh);
+    for (var i = 0; i + 36 < roh.length; i++) {
+      if (d.getUint32(i) == 0x68766331 && d.getUint16(i + 28) == 192) {
+        d
+          ..setUint16(i + 28, 1920)
+          ..setUint16(i + 30, 1080);
+      }
+    }
+    film = await Film.lesen(BytesQuelle(roh));
+  });
+
   Future<void> nichts() async {}
   final seiten = <String, Widget Function(Verbindung)>{
     'start': (_) => StartSeite(
@@ -440,6 +473,14 @@ void _tests() {
     'frist': (v) => ChatSeite(verbindung: v, partner: anna),
     'dokumente': (v) => ChatSeite(verbindung: v, partner: anna),
     'antworten': (v) => ChatSeite(verbindung: v, partner: anna),
+    'videos': (v) => ChatSeite(verbindung: v, partner: anna),
+    for (final geht in [true, false])
+      'video_senden${geht ? '' : '_alt'}': (_) => FilmSeite(
+            film: film,
+            verkleinerbar: geht,
+            empfaenger: 'Anna',
+            senden: (_, _, _) async => null,
+          ),
     for (final stand in [AnrufStand.klingelt, AnrufStand.spricht])
       'anruf_${stand.name}': (v) {
         v.anrufe.empfangen(anna, {
@@ -544,6 +585,7 @@ void _tests() {
                 blockiert: name == 'blockiert',
                 smileys: name == 'smileys',
                 dokumente: name == 'dokumente',
+                videos: name == 'videos',
               );
         if (name.contains('update')) {
           v.updater.neu = const UpdateAngaben(12, '0.10.2', 'Schönere Farben', {});

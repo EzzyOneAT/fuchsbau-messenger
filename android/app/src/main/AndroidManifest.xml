@@ -64,6 +64,13 @@
             android:exported="false"
             android:theme="@android:style/Theme.Material"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|density|uiMode" />
+        <activity
+            android:name=".FilmFenster"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:screenOrientation="fullSensor"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|density|uiMode" />
         <receiver
             android:name=".Aktualisiert"
             android:exported="false">

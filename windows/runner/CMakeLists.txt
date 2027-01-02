@@ -9,6 +9,7 @@ project(runner LANGUAGES CXX)
 add_executable(${BINARY_NAME} WIN32
   "anruf.cpp"
   "ersetzen.cpp"
+  "film.cpp"
   "flutter_window.cpp"
   "main.cpp"
   "sperre.cpp"
@@ -43,6 +44,9 @@ target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib")
 target_link_libraries(${BINARY_NAME} PRIVATE "winmm.lib")
 # Fuchsbau: Windows Hello (sperre.cpp)
 target_link_libraries(${BINARY_NAME} PRIVATE "runtimeobject.lib")
+# Fuchsbau: Videos verkleinern (film.cpp)
+target_link_libraries(${BINARY_NAME} PRIVATE "windowsapp.lib")
+set_source_files_properties("film.cpp" PROPERTIES COMPILE_OPTIONS "/std:c++20")
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Fuchsbau: WebView2 von Microsoft (video.cpp). Wird einmal geladen. Die

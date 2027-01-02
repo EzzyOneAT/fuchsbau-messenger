@@ -1,3 +1,13 @@
+# 0.13.0
+Neu
+- Videos verschicken: Büroklammer → Video. Bis 200 MB, in voller Qualität.
+- Vor dem Senden kannst du ein Video kürzen, verkleinern und ansehen.
+- Ort, Datum, Handymodell und andere versteckte Daten verschwinden vor dem Senden.
+- Ein Video wird erst geladen, wenn du es antippst. Nach dem Ansehen löscht es sich.
+- Dafür brauchen beide diese Version.
+Behoben
+- Unter „Aktuell“ tauchte manchmal jemand auf, mit dem man noch nie geschrieben hat.
+
 # 0.12.6
 Neu
 - Wer gerade geschrieben hat, steht jetzt ganz oben unter „Aktuell“. Das sortiert nur dein Gerät, der Server erfährt davon nichts.

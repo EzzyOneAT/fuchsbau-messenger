@@ -19,6 +19,7 @@ import 'smileys_test.dart' as smileys;
 import 'status_test.dart' as status;
 import 'sticker_test.dart' as sticker;
 import 'update_test.dart' as update;
+import 'video_test.dart' as video;
 
 void main() {
   group('Alle Tests', () {
@@ -32,6 +33,7 @@ void main() {
     group('Smileys', smileys.main);
     group('Sticker', sticker.main);
     group('Dokumente', dokument.main);
+    group('Videos', video.main);
     group('Antworten', antworten.main);
     group('Anrufe', anrufe.main);
     group('Sicherung', sicherung.main);

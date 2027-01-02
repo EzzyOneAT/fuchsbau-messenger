@@ -11,7 +11,7 @@ enum Stand {
   abgelehnt,
 }
 
-/// Etwas, das mit einer Nachricht mitkommt: Bild, Aufnahme, Sticker oder
+/// Etwas, das mit einer Nachricht mitkommt: Bild, Video, Aufnahme, Sticker oder
 /// Dokument. Der Inhalt liegt verschlüsselt in einer eigenen Datei (siehe dateien.dart).
 sealed class Anhang {
   final Uint8List schluessel;
@@ -54,6 +54,7 @@ sealed class Anhang {
         {'ton': final Map<String, dynamic> ton} => Aufnahme.ausJson(ton),
         {'sticker': final Map<String, dynamic> s} => Sticker.ausJson(s),
         {'dokument': final Map<String, dynamic> dok} => Dokument.ausJson(dok),
+        {'video': final Map<String, dynamic> v} => Videodatei.ausJson(v),
         _ => null,
       };
 
@@ -99,6 +100,59 @@ class Bild extends Anhang {
         da: d['da'] == true,
         breite: d['breite'] as int,
         hoehe: d['hoehe'] as int,
+      );
+}
+
+/// Ein selbst verschicktes Video, gesäubert von mp4.dart. Nicht zu verwechseln
+/// mit einem Link zu YouTube (video.dart).
+class Videodatei extends Anhang {
+  final int breite;
+  final int hoehe;
+  final Duration dauer;
+
+  const Videodatei({
+    required super.schluessel,
+    required super.stuecke,
+    required super.groesse,
+    required super.da,
+    required this.breite,
+    required this.hoehe,
+    required this.dauer,
+  });
+
+  @override
+  String get art => 'video';
+
+  @override
+  String get ersatz => '[Video: Dafür brauchst du die neueste Version]';
+
+  @override
+  Videodatei _mitDa(bool da) => Videodatei(
+        schluessel: schluessel,
+        stuecke: stuecke,
+        groesse: groesse,
+        da: da,
+        breite: breite,
+        hoehe: hoehe,
+        dauer: dauer,
+      );
+
+  @override
+  Map<String, dynamic> zuJson() => {
+        ...super.zuJson(),
+        'breite': breite,
+        'hoehe': hoehe,
+        'dauer': dauer.inMilliseconds,
+      };
+
+  static Videodatei ausJson(Map<String, dynamic> d) => Videodatei(
+        schluessel: base64Decode(d['schluessel'] as String),
+        stuecke: d['stuecke'] as int,
+        groesse: d['groesse'] as int,
+        da: d['da'] == true,
+        breite: d['breite'] as int,
+        hoehe: d['hoehe'] as int,
+        dauer: Duration(milliseconds: d['dauer'] as int),
       );
 }
 
@@ -242,12 +296,18 @@ class Nachricht {
   final String text;
   final DateTime zeit;
   final DateTime ablauf; // danach wird sie gelöscht
-  /// Verschwindet nach dem Lesen. Bilder verschwinden immer nach dem Ansehen.
+  /// Verschwindet nach dem Lesen. Bei Bildern und Videos ist das immer so.
   final bool nachLesen;
   final bool gesehen; // nur bei fremden Nachrichten wichtig
   final Stand stand; // nur bei eigenen Nachrichten wichtig
   final bool istHinweis;
   final Anhang? anhang;
+
+  static const verpasst = 'Verpasster Anruf';
+
+  /// Hat sich hier wirklich jemand gemeldet? Die meisten Hinweise sind nur
+  /// technisch, zum Beispiel „Eine Nachricht war ungültig“.
+  bool get vonJemandem => !istHinweis || text.startsWith(verpasst);
 
   /// Die Nummer der Nachricht, auf die sie antwortet. Deren Text schicken wir
   /// nicht noch einmal mit, sonst würde er hier seine Löschfrist überleben.
@@ -279,7 +339,7 @@ class Nachricht {
     this.quelle,
     this.von,
     this.empfaenger,
-  }) : nachLesen = nachLesen || anhang is Bild;
+  }) : nachLesen = nachLesen || anhang is Bild || anhang is Videodatei;
 
   Nachricht mit({
     DateTime? ablauf,

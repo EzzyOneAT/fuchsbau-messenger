@@ -73,6 +73,7 @@ object Melder {
         Ton.anmelden(app, motor.dartExecutor.binaryMessenger)
         Anruf.anmelden(app, motor.dartExecutor.binaryMessenger)
         Installateur.anmelden(app, motor.dartExecutor.binaryMessenger)
+        Filmgeraet.anmelden(app, motor.dartExecutor.binaryMessenger)
         VideoFenster.anmelden(motor.dartExecutor.binaryMessenger)
         Sperre.anmelden(motor.dartExecutor.binaryMessenger)
         ScannerFenster.anmelden(motor.dartExecutor.binaryMessenger)

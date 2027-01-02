@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 
 import 'farben.dart';
+import 'filmgeraet.dart';
 import 'kontakte_seite.dart';
 import 'koppelung.dart';
 import 'krypto/krypto.dart';
@@ -117,6 +118,8 @@ class _WeicheState extends State<Weiche> with WidgetsBindingObserver {
 
   /// Solange die App gesperrt ist, gilt nichts als gelesen.
   void _sichtbarkeit() {
+    // Am PC steht das Video in einem eigenen Fenster, also nicht hinter der Sperre.
+    if (widget.sperre.gesperrt) unawaited(Filmgeraet.schliessen());
     _verbindung.vordergrundSetzen(_vorne && !widget.sperre.gesperrt);
     _melden();
   }

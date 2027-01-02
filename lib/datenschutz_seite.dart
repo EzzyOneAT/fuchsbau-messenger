@@ -11,7 +11,7 @@ class DatenschutzSeite extends StatelessWidget {
   const DatenschutzSeite({super.key});
 
   static const kontakt = 'fuchsbau.chat@gmail.com';
-  static const stand = '1. Januar 2027';
+  static const stand = '2. Januar 2027';
 
   static const _abschnitte = [
     (
@@ -35,11 +35,12 @@ class DatenschutzSeite extends StatelessWidget {
           'Alles andere bleibt, bis du dein Konto löschst.',
     ),
     (
-      'Nachrichten, Bilder und Dateien',
+      'Nachrichten, Bilder, Videos und Dateien',
       'Sie liegen nur verschlüsselt auf dem Server und nur, bis sie abgeholt '
           'sind, höchstens 24 Stunden. Der Server sieht dabei, von wem an wen '
           'etwas geht, wann und ungefähr wie groß es ist. Den Inhalt kann er '
-          'nicht lesen. Auch Profilbild und Status kennt er nicht. Er merkt, ob '
+          'nicht lesen. Aus Bildern und Videos entfernt deine App vorher Ort, '
+          'Datum und Handymodell. Auch Profilbild und Status kennt er nicht. Er merkt, ob '
           'du gerade online bist, und zeigt es deinen Kontakten, schreibt es '
           'aber nicht auf.',
     ),

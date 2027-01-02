@@ -6,13 +6,14 @@ import 'package:libsignal/libsignal.dart';
 
 import 'krypto/tresor.dart';
 import 'nachricht.dart';
+import 'quelle.dart';
 
 /// Die Datei ist unvollständig, verändert oder gehört nicht zum Schlüssel.
 class DateiFehler implements Exception {
   const DateiFehler();
 }
 
-/// Verschlüsselte Bilder und Aufnahmen auf der Festplatte des Geräts.
+/// Verschlüsselte Bilder, Aufnahmen und Videos auf der Festplatte des Geräts.
 ///
 /// Jede Datei hat einen eigenen Zufallsschlüssel (AES-256). Der Schlüssel
 /// steht nur in der Nachricht, und die liegt im Tresor. Wird die Nachricht
@@ -28,7 +29,11 @@ class Dateien {
 
   static const inhaltProStueck = 40 * 1024;
   static const stueck = inhaltProStueck + 16; // plus Echtheits-Siegel
-  static const maxStuecke = 1300; // etwa 50 MB, genau wie am Server
+  static const maxStuecke = 5000; // etwa 200 MB, genau wie am Server
+  static const maxOhneVideo = 1300; // etwa 50 MB
+
+  /// Wird gerade noch gelesen und lässt sich darum (unter Windows) nicht löschen.
+  final _spaeter = <String>{};
 
   static final _zusatz = utf8.encode('Fuchsbau-Datei-1');
 
@@ -47,8 +52,18 @@ class Dateien {
     String code,
     String id,
     Uint8List inhalt,
-  ) async {
-    final stuecke = (inhalt.length / inhaltProStueck).ceil();
+  ) =>
+      ablegenAus(code, id, BytesQuelle(inhalt));
+
+  /// Dasselbe für etwas, das nicht als Ganzes im Arbeitsspeicher liegt.
+  /// [fortschritt] erfährt zwischendurch, wie weit es ist (0 bis 1).
+  Future<({Uint8List schluessel, int stuecke})> ablegenAus(
+    String code,
+    String id,
+    Quelle inhalt, [
+    void Function(double wert)? fortschritt,
+  ]) async {
+    final stuecke = (inhalt.laenge / inhaltProStueck).ceil();
     if (stuecke < 1 || stuecke > maxStuecke) throw const DateiFehler();
     final schluessel = Tresor.zufall(32);
     final chiffre = Aes256GcmSiv(key: schluessel);
@@ -59,13 +74,14 @@ class Dateien {
         final ab = nr * inhaltProStueck;
         // Das letzte Stück wird mit Nullen aufgefüllt.
         final klar = Uint8List(inhaltProStueck);
-        final laenge = (inhalt.length - ab).clamp(0, inhaltProStueck);
-        klar.setRange(0, laenge, inhalt, ab);
+        final laenge = (inhalt.laenge - ab).clamp(0, inhaltProStueck);
+        klar.setRange(0, laenge, await inhalt.lesen(ab, laenge));
         await ziel.writeFrom(chiffre.encrypt(
           nonce: _nonce(nr, stuecke),
           plaintext: klar,
           associatedData: _zusatz,
         ));
+        if (nr % 50 == 0) fortschritt?.call(nr / stuecke);
       }
       await ziel.flush();
     } finally {
@@ -88,26 +104,26 @@ class Dateien {
 
   /// Entschlüsselt eine ganze Datei. Der Klartext bleibt im Arbeitsspeicher.
   Future<Uint8List> lesen(String code, String id, Anhang anhang) async {
-    final chiffre = Aes256GcmSiv(key: anhang.schluessel);
-    final ergebnis = Uint8List(anhang.groesse);
-    final RandomAccessFile quelle;
+    final quelle = oeffnen(code, id, anhang);
     try {
-      quelle = await datei(code, id).open();
+      return await quelle.lesen(0, anhang.groesse);
+    } on QuelleFehler {
+      throw const DateiFehler();
+    } finally {
+      await quelle.schliessen();
+    }
+  }
+
+  /// Entschlüsselt immer nur die Stellen, die gerade gebraucht werden.
+  Quelle oeffnen(String code, String id, Anhang anhang) {
+    try {
+      final f = datei(code, id);
+      return _Verschluesselt(anhang, f.openSync(), () {
+        if (_spaeter.remove(f.path)) loeschen(code, id);
+      });
     } on FileSystemException {
       throw const DateiFehler(); // inzwischen gelöscht
     }
-    try {
-      for (var nr = 0; nr < anhang.stuecke; nr++) {
-        final klar =
-            _oeffnen(chiffre, anhang, nr, await quelle.read(stueck));
-        final ab = nr * inhaltProStueck;
-        final laenge = (anhang.groesse - ab).clamp(0, inhaltProStueck);
-        ergebnis.setRange(ab, ab + laenge, klar);
-      }
-    } finally {
-      await quelle.close();
-    }
-    return ergebnis;
   }
 
   // ---------------------------------------------------------------
@@ -158,12 +174,13 @@ class Dateien {
   // ---------------------------------------------------------------
 
   void loeschen(String code, String id) {
+    final f = datei(code, id);
     try {
-      final f = datei(code, id);
       if (f.existsSync()) f.deleteSync();
     } on FileSystemException {
-      // Wird gerade noch gelesen (Windows). Der Schlüssel ist schon weg,
-      // und beim nächsten Start räumt [aufraeumen] die Datei weg.
+      // Der Schlüssel ist schon weg. Die Datei folgt nach dem Schließen oder
+      // spätestens beim nächsten Start, siehe [aufraeumen].
+      _spaeter.add(f.path);
     }
   }
 
@@ -178,5 +195,54 @@ class Dateien {
         // Beim nächsten Mal.
       }
     }
+  }
+}
+
+class _Verschluesselt implements Quelle {
+  _Verschluesselt(this._anhang, this._datei, this._danach)
+      : _chiffre = Aes256GcmSiv(key: _anhang.schluessel);
+
+  final Anhang _anhang;
+  final RandomAccessFile _datei;
+  final Aes256GcmSiv _chiffre;
+  final void Function() _danach;
+
+  @override
+  int get laenge => _anhang.groesse;
+
+  @override
+  Future<Uint8List> lesen(int ab, int anzahl) async {
+    if (ab < 0 || anzahl < 0 || ab + anzahl > laenge) throw const QuelleFehler();
+    final ergebnis = Uint8List(anzahl);
+    const inhalt = Dateien.inhaltProStueck;
+    for (var da = 0; da < anzahl;) {
+      final nr = (ab + da) ~/ inhalt;
+      final innen = (ab + da) % inhalt;
+      final bis = da + (inhalt - innen).clamp(0, anzahl - da);
+      final Uint8List geheim;
+      try {
+        // Ohne „await“ dazwischen kann niemand die Stelle verschieben.
+        _datei.setPositionSync(nr * Dateien.stueck);
+        geheim = _datei.readSync(Dateien.stueck);
+      } on FileSystemException {
+        throw const QuelleFehler();
+      }
+      try {
+        final klar = Dateien._oeffnen(_chiffre, _anhang, nr, geheim);
+        ergebnis.setRange(da, bis, klar, innen);
+      } on DateiFehler {
+        throw const QuelleFehler();
+      }
+      da = bis;
+      // Damit sich die Oberfläche dabei weiter bewegen kann.
+      if (da < anzahl && nr % 25 == 24) await Future<void>.delayed(Duration.zero);
+    }
+    return ergebnis;
+  }
+
+  @override
+  Future<void> schliessen() async {
+    await _datei.close();
+    _danach();
   }
 }

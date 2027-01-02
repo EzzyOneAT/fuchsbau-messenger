@@ -280,6 +280,35 @@ Der Server sieht: dass ein Konto zwei Geräte hat und welches gerade schreibt.
 
 Der Server sieht: dass ein Bild kommt und ungefähr, wie groß es ist.
 
+## Videos
+
+- Büroklammer → Video. MP4 und MOV mit H.264 oder H.265 und AAC-Ton, fertig
+  höchstens 200 MB. Vorher kann man kürzen, verkleinern und ansehen.
+- Versteckte Daten (`lib/mp4.dart`): Die App liest nur, wo jedes Bild und jedes
+  Stück Ton liegt, und baut daraus eine ganz neue Datei. Ort, Datum, Handymodell,
+  Titel und eigene GPS-Spuren kommen darin nicht vor. Auch aus den Bildern selbst
+  fliegen freie Texte. Bild und Ton werden dabei nicht neu komprimiert.
+- Kürzen: Der Anfang springt zu einer Stelle, an der ein Video beginnen kann.
+  Sonst müssten die weggeschnittenen Bilder davor versteckt mitkommen.
+- Verkleinern macht das Gerät selbst, ohne fremde Bibliothek: Android ab 11 mit
+  `Verkleinerer.kt`, Windows mit `film.cpp`. Heraus kommt H.264 ohne HDR. Das
+  Ergebnis liegt nur im Arbeitsspeicher.
+- Empfangen: Ein Video wird erst nach dem Antippen geladen. Vor dem Abspielen
+  baut die App es noch einmal neu auf, falls der Absender eine veränderte App hat.
+- Abspielen: Das Auspacken übernehmen eigene, abgeschottete Prozesse (Android:
+  MediaPlayer, Windows: WebView2). Sie bekommen keine Datei, sondern Stück für
+  Stück entschlüsselte Daten.
+- Nach dem Ansehen bleiben 5 Minuten und die Länge des Videos, oder bis man den
+  Chat verlässt. Der Absender verliert seine Kopie sofort.
+- Am Server: höchstens 2 GB wartend pro Person. Ein Teil des Platzes bleibt immer
+  für Bilder und kleine Dateien frei.
+
+Grenzen: Ohne die „HEVC-Videoerweiterungen“ von Microsoft spielt ein PC kein
+H.265. Im Ton selbst könnte ein Spezialprogramm noch etwas verstecken, zum
+Beispiel ein Wasserzeichen. Und wer oder was im Bild zu sehen ist, bleibt zu sehen.
+
+Der Server sieht: dass etwas kommt und wie groß es ist.
+
 ## Sprachnachrichten
 
 - Unkomprimiert: 48000 Messwerte pro Sekunde, 16 Bit. Höchstens 5 Minuten, das
@@ -562,5 +591,5 @@ Fassungen holt man über `requirements.in`, wie es dort oben steht.
 - [x] 6h. Zwei Geräte mit demselben Konto
 - [x] 6i. Sprachanrufe
 - [x] 6f. YouTube-Links in der App abspielen
-- [ ] 6e. Videos versenden (zurückgestellt, erst nach der Testphase neu überlegen)
+- [x] 6e. Videos versenden
 - [x] 7. Fester Schlüssel für die App und Update-Funktion

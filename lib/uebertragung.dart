@@ -21,7 +21,7 @@ class _Herunterladen {
   int gebeten = 0; // bis hierher haben wir Stücke bestellt
 }
 
-/// Bringt Bilder und Aufnahmen in Stücken zum Server und holt sie von dort.
+/// Bringt Bilder, Aufnahmen und Videos in Stücken zum Server und holt sie von dort.
 ///
 /// Es sind immer nur wenige Stücke gleichzeitig unterwegs. Dadurch kommen
 /// Textnachrichten auch während eines großen Bildes sofort durch. Reißt die
@@ -35,6 +35,7 @@ class Uebertragung {
   final _hoch = <String, _Hochladen>{};
   final _runter = <String, _Herunterladen>{};
   final _fortschritt = <String, double>{};
+  final _gewollt = <String>{}; // Videos, die der Nutzer angetippt hat
 
   static const _unterwegs = 8;
 
@@ -123,8 +124,25 @@ class Uebertragung {
   /// Holt alle Anhänge, die noch fehlen.
   Future<void> fehlendeHolen() async {
     for (final (chat, n) in _postfach.fehlendeAnhaenge) {
-      await holen(chat, n);
+      await vonSelbstHolen(chat, n);
     }
+  }
+
+  /// Ein Video kann 200 MB haben und unterwegs viel Datenvolumen kosten. Darum
+  /// kommt es erst, wenn man es antippt. Ist es einmal angefangen, geht es nach
+  /// einer Unterbrechung von selbst weiter.
+  Future<void> vonSelbstHolen(String chat, Nachricht n) async {
+    if (n.anhang is Videodatei &&
+        !_gewollt.contains(n.id) &&
+        _dateien.vorhanden(chat, n.id) == 0) {
+      return;
+    }
+    await holen(chat, n);
+  }
+
+  Future<void> videoHolen(String chat, Nachricht n) {
+    _gewollt.add(n.id);
+    return holen(chat, n);
   }
 
   Future<void> holen(String chat, Nachricht n) async {

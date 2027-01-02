@@ -13,8 +13,10 @@ import 'gruppen.dart';
 import 'krypto/krypto.dart';
 import 'krypto/tresor.dart';
 import 'link.dart';
+import 'mp4.dart';
 import 'nachricht.dart';
 import 'profilbilder.dart';
+import 'quelle.dart';
 import 'status.dart';
 import 'stickersammlung.dart';
 import 'verteiler.dart';
@@ -257,7 +259,7 @@ class Postfach {
         chat,
         an,
         text,
-        bild.bytes,
+        BytesQuelle(bild.bytes),
         antwortAuf,
         (schluessel, stuecke) => Bild(
           schluessel: schluessel,
@@ -267,6 +269,33 @@ class Postfach {
           breite: bild.breite,
           hoehe: bild.hoehe,
         ),
+      );
+
+  /// Verschickt ein gesäubertes Video.
+  Future<List<Umschlag>> videoSchreiben(
+    String chat,
+    List<String> an,
+    String text,
+    SauberesVideo video, {
+    String? antwortAuf,
+    void Function(double wert)? fortschritt,
+  }) =>
+      _anhangSchreiben(
+        chat,
+        an,
+        text,
+        video,
+        antwortAuf,
+        (schluessel, stuecke) => Videodatei(
+          schluessel: schluessel,
+          stuecke: stuecke,
+          groesse: video.laenge,
+          da: true,
+          breite: video.breite,
+          hoehe: video.hoehe,
+          dauer: video.dauer,
+        ),
+        fortschritt,
       );
 
   /// Verschickt eine Aufnahme.
@@ -280,7 +309,7 @@ class Postfach {
         chat,
         an,
         '',
-        ton,
+        BytesQuelle(ton),
         antwortAuf,
         (schluessel, stuecke) => Aufnahme(
           schluessel: schluessel,
@@ -302,7 +331,7 @@ class Postfach {
         chat,
         an,
         '',
-        bild.bytes,
+        BytesQuelle(bild.bytes),
         antwortAuf,
         (schluessel, stuecke) => Sticker(
           schluessel: schluessel,
@@ -325,7 +354,7 @@ class Postfach {
         chat,
         an,
         '',
-        dokument.bytes,
+        BytesQuelle(dokument.bytes),
         antwortAuf,
         (schluessel, stuecke) => Dokument(
           schluessel: schluessel,
@@ -343,13 +372,15 @@ class Postfach {
     String chat,
     List<String> an,
     String text,
-    Uint8List inhalt,
+    Quelle inhalt,
     String? antwortAuf,
-    Anhang Function(Uint8List schluessel, int stuecke) bauen,
-  ) async {
+    Anhang Function(Uint8List schluessel, int stuecke) bauen, [
+    void Function(double wert)? fortschritt,
+  ]) async {
     final id = _neueId();
     try {
-      final abgelegt = await dateien.ablegen(chat, id, inhalt);
+      final abgelegt =
+          await dateien.ablegenAus(chat, id, inhalt, fortschritt);
       return await _schreiben(
         chat,
         an,
@@ -382,7 +413,9 @@ class Postfach {
     final frist = fristFuer(chat);
     final jetzt = _jetzt;
     final ablauf = jetzt.add(frist.dauer);
-    final nachLesen = frist == Frist.nachLesen || anhang is Bild;
+    final nachLesen = frist == Frist.nachLesen ||
+        anhang is Bild ||
+        anhang is Videodatei;
     return _verschicken(
       chat,
       an,
@@ -392,6 +425,8 @@ class Postfach {
         'id': id,
         'gruppe': ?(inGruppe ? chat : null),
         'text': anhang?.ersatz ?? text,
+        // Alte Versionen zeigen den Ersatz, neue den Text zum Video.
+        'dazu': ?(anhang is Videodatei && text.isNotEmpty ? text : null),
         'zeit': jetzt.millisecondsSinceEpoch,
         'frist': frist.dauer.inSeconds,
         'nachLesen': nachLesen,
@@ -794,7 +829,8 @@ class Postfach {
     if (a == null) return null;
     final passt = a.schluessel.length == 32 &&
         a.stuecke >= 1 &&
-        a.stuecke <= Dateien.maxStuecke &&
+        a.stuecke <=
+            (a is Videodatei ? Dateien.maxStuecke : Dateien.maxOhneVideo) &&
         a.groesse > (a.stuecke - 1) * Dateien.inhaltProStueck &&
         a.groesse <= a.stuecke * Dateien.inhaltProStueck &&
         !a.da && // Das kann der Absender nicht wissen.
@@ -803,6 +839,12 @@ class Postfach {
               a.breite <= 30000 &&
               a.hoehe >= 1 &&
               a.hoehe <= 30000,
+          Videodatei() => a.breite >= 1 &&
+              a.breite <= 30000 &&
+              a.hoehe >= 1 &&
+              a.hoehe <= 30000 &&
+              !a.dauer.isNegative &&
+              a.dauer <= Film.laengstens,
           Aufnahme() => a.groesse.isEven &&
               Ton.dauer(a.groesse) <= Ton.laengstens &&
               a.wellenform.length == Ton.balken,
@@ -845,7 +887,7 @@ class Postfach {
       id: id,
       nr: _naechsteNummer(),
       eigene: false,
-      text: anhang?.ersatz == null ? text : '',
+      text: anhang?.ersatz == null ? text : inhalt['dazu'] as String? ?? '',
       zeit: zeit,
       ablauf: ablauf,
       nachLesen: inhalt['nachLesen'] == true,
@@ -929,6 +971,7 @@ class Postfach {
       final ende = _jetzt.add(switch (n.anhang) {
         null || Sticker() || Dokument() => Frist.nachlesezeit,
         Bild() => Frist.bildzeit,
+        final Videodatei v => Frist.videozeit + v.dauer,
         // Eine Aufnahme muss man auch zu Ende hören können.
         final Aufnahme a => Frist.nachlesezeit + Ton.dauer(a.groesse),
       });
@@ -1021,7 +1064,7 @@ class Postfach {
     String zwei(int zahl) => '$zahl'.padLeft(2, '0');
     return _hinweisSpeichern(
       von,
-      'Verpasster Anruf um ${zwei(um.hour)}:${zwei(um.minute)} Uhr',
+      '${Nachricht.verpasst} um ${zwei(um.hour)}:${zwei(um.minute)} Uhr',
     );
   }
 

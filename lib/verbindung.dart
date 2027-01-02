@@ -20,6 +20,7 @@ import 'koppelung.dart';
 import 'leitung.dart';
 import 'link.dart';
 import 'modelle.dart';
+import 'mp4.dart';
 import 'nachricht.dart';
 import 'postfach.dart';
 import 'schrift.dart';
@@ -621,7 +622,7 @@ class Verbindung extends ChangeNotifier {
       );
       switch (eingang) {
         case Eingang.nachricht:
-          await uebertragung.holen(chat, neu!);
+          await uebertragung.vonSelbstHolen(chat, neu!);
         case Eingang.abgelaufen:
           postfach.hinweis(
             chat,
@@ -775,7 +776,7 @@ class Verbindung extends ChangeNotifier {
       for (final g in gruppen) g.id,
       for (final k in kontakte) k.code,
     ]) {
-      for (final n in chat(code)) {
+      for (final n in chat(code).where((n) => n.vonJemandem)) {
         final bisher = zeiten[code];
         if (bisher == null || n.zeit.isAfter(bisher)) zeiten[code] = n.zeit;
       }
@@ -912,6 +913,29 @@ class Verbindung extends ChangeNotifier {
         await anhangLesen(code, n),
         (n.anhang! as Dokument).name,
       );
+
+  /// Holt ein Video, das noch am Server liegt. Ohne Verbindung geht es los,
+  /// sobald sie wieder da ist.
+  Future<void> videoHolen(String code, Nachricht n) async {
+    await _uebertragung?.videoHolen(code, n);
+    notifyListeners();
+  }
+
+  /// Prüft ein Video und macht es zum Abspielen bereit. Der Absender könnte
+  /// eine veränderte App haben, darum baut mp4.dart es auch hier neu auf. Wirft
+  /// [DateiFehler] oder [FilmFehler].
+  Future<SauberesVideo> videoOeffnen(String code, Nachricht n) async {
+    final postfach = _postfach;
+    final anhang = n.anhang;
+    if (postfach == null || anhang == null) throw const DateiFehler();
+    final quelle = postfach.dateien.oeffnen(code, n.id, anhang);
+    try {
+      return await (await Film.lesen(quelle)).saeubern();
+    } catch (_) {
+      await quelle.schliessen();
+      rethrow;
+    }
+  }
 
   Frist fristFuer(String code) =>
       _postfach?.fristFuer(code) ?? Frist.stunden24;
@@ -1153,6 +1177,26 @@ class Verbindung extends ChangeNotifier {
           await _linksSaeubern(text),
           bild,
           antwortAuf: antwortAuf,
+        ),
+      );
+
+  /// Verschickt ein gesäubertes Video. [fortschritt] läuft beim Verschlüsseln.
+  Future<String?> videoSenden(
+    String chat,
+    String text,
+    SauberesVideo video, {
+    String? antwortAuf,
+    void Function(double wert)? fortschritt,
+  }) =>
+      _verschicken(
+        chat,
+        (postfach, an) async => postfach.videoSchreiben(
+          chat,
+          an,
+          await _linksSaeubern(text),
+          video,
+          antwortAuf: antwortAuf,
+          fortschritt: fortschritt,
         ),
       );
 

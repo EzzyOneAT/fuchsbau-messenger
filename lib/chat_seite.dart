@@ -12,11 +12,14 @@ import 'dateien.dart';
 import 'dateiwahl.dart';
 import 'dokument.dart';
 import 'farben.dart';
+import 'film_seite.dart';
+import 'filmgeraet.dart';
 import 'frist.dart';
 import 'gruppe.dart';
 import 'gruppe_seite.dart';
 import 'kontakt_aktionen.dart';
 import 'link_dialog.dart';
+import 'mp4.dart';
 import 'nachricht.dart';
 import 'profil_blatt.dart';
 import 'sicherheit_seite.dart';
@@ -166,6 +169,45 @@ class _ChatSeiteState extends State<ChatSeite> {
       (auf) => widget.verbindung
           .bildSenden(widget.partner, text, bild!, antwortAuf: auf),
     );
+  }
+
+  Future<void> _videoSenden() async {
+    if (_waehlt) return;
+    setState(() => _waehlt = true);
+    try {
+      final video = await Filmgeraet.waehlen();
+      if (video == null) return;
+      final film = await Film.lesen(video.quelle);
+      if (!mounted) return;
+      await Navigator.push<bool>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => FilmSeite(
+            film: film,
+            verkleinerbar: video.verkleinerbar,
+            empfaenger: _name,
+            senden: (fertig, text, fortschritt) async {
+              String? fehler;
+              await _verschicken(
+                (auf) async => fehler = await widget.verbindung.videoSenden(
+                  widget.partner,
+                  text,
+                  fertig,
+                  antwortAuf: auf,
+                  fortschritt: fortschritt,
+                ),
+              );
+              return fehler;
+            },
+          ),
+        ),
+      );
+    } on FilmFehler catch (fehler) {
+      _meldung(fehler.text);
+    } finally {
+      await Filmgeraet.freigeben();
+      if (mounted) setState(() => _waehlt = false);
+    }
   }
 
   Future<void> _dokumentSenden() async {
@@ -334,6 +376,15 @@ class _ChatSeiteState extends State<ChatSeite> {
         ),
       ),
     );
+  }
+
+  Future<void> _videoAnsehen(Nachricht n) async {
+    if (_waehlt || Filmgeraet.laeuft) return;
+    await _spieler.beenden();
+    setState(() => _waehlt = true);
+    final fehler = await videoAnsehen(widget.verbindung, widget.partner, n);
+    if (mounted) setState(() => _waehlt = false);
+    if (fehler != null) _meldung(fehler);
   }
 
   Future<void> _videoAbspielen(Video video) async {
@@ -687,6 +738,7 @@ class _ChatSeiteState extends State<ChatSeite> {
                         ? n.text
                         : switch (n.anhang) {
                             Bild() => 'Bild',
+                            Videodatei() => 'Video',
                             Aufnahme() => 'Sprachnachricht',
                             Sticker() => 'Sticker',
                             Dokument(:final name) => name,
@@ -793,6 +845,7 @@ class _ChatSeiteState extends State<ChatSeite> {
                       ? _bild(nachricht, bild)
                       : _verdecktesBild(nachricht, bild),
                 ],
+              final Videodatei video => [_videodatei(nachricht, video)],
               final Aufnahme ton => [_ton(nachricht, ton)],
               final Sticker sticker => [_sticker(nachricht, sticker)],
               final Dokument dokument => [_dokument(nachricht, dokument)],
@@ -826,6 +879,53 @@ class _ChatSeiteState extends State<ChatSeite> {
           title: const Text('Video ansehen'),
           subtitle: Text(
             '${video.dienst} erfährt dabei deine IP-Adresse.',
+            style: const TextStyle(color: Colors.white70),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Ein verschicktes Video. Von anderen kommt es erst nach dem Antippen, weil
+  /// es viel Datenvolumen brauchen kann.
+  Widget _videodatei(Nachricht nachricht, Videodatei video) {
+    final fortschritt = widget.verbindung.fortschritt(nachricht.id);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Material(
+        color: Colors.black26,
+        borderRadius: BorderRadius.circular(10),
+        clipBehavior: Clip.antiAlias,
+        child: ListTile(
+          onTap: video.da
+              ? () => _videoAnsehen(nachricht)
+              : fortschritt == null
+                  ? () => widget.verbindung.videoHolen(widget.partner, nachricht)
+                  : null,
+          leading: fortschritt == null
+              ? Icon(
+                  video.da ? Icons.play_circle : Icons.download_for_offline,
+                  size: 36,
+                  color: Colors.white,
+                )
+              : SizedBox.square(
+                  dimension: 36,
+                  child: CircularProgressIndicator(
+                    value: fortschritt == 0 ? null : fortschritt,
+                    color: Colors.white,
+                    semanticsLabel: 'Video wird übertragen',
+                  ),
+                ),
+          title: Text(
+            video.da
+                ? 'Video ansehen'
+                : fortschritt == null
+                    ? 'Video laden'
+                    : 'Video wird geladen',
+          ),
+          subtitle: Text(
+            '${dauerText(video.dauer)} · ${groesseText(video.groesse)}\n'
+            'Löscht sich nach dem Ansehen.',
             style: const TextStyle(color: Colors.white70),
           ),
         ),
@@ -1006,7 +1106,7 @@ class _ChatSeiteState extends State<ChatSeite> {
     final rest = wartetAufLesen
         ? switch (nachricht.anhang) {
             null || Sticker() => 'bis zum Lesen',
-            Bild() => 'bis zum Ansehen',
+            Bild() || Videodatei() => 'bis zum Ansehen',
             Aufnahme() => 'bis zum Anhören',
             Dokument() => 'bis zum Speichern',
           }
@@ -1089,12 +1189,16 @@ class _ChatSeiteState extends State<ChatSeite> {
                     enabled: erlaubt && !_waehlt,
                     icon: const Icon(Icons.attach_file),
                     iconColor: Farben.fuchs,
-                    tooltip: 'Bild oder Dokument senden',
+                    tooltip: 'Bild, Video oder Dokument senden',
                     onSelected: (tun) => tun(),
                     itemBuilder: (_) => [
                       PopupMenuItem(
                         value: () => _bildSenden(Bildwahl.waehlen),
                         child: const Text('Bild'),
+                      ),
+                      PopupMenuItem(
+                        value: _videoSenden,
+                        child: const Text('Video'),
                       ),
                       PopupMenuItem(
                         value: _dokumentSenden,

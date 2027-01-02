@@ -11,6 +11,7 @@
 #include <string>
 
 #include "anruf.h"
+#include "film.h"
 #include "sperre.h"
 #include "ton.h"
 #include "video.h"
@@ -54,6 +55,9 @@ class FlutterWindow : public Win32Window {
 
   // Fuchsbau: YouTube und TikTok
   std::unique_ptr<Video> video_;
+
+  // Fuchsbau: Videos verschicken und ansehen
+  std::unique_ptr<Film> film_;
 
   // Fuchsbau: App-Sperre
   std::unique_ptr<Sperre> sperre_;

@@ -15,7 +15,7 @@ Was er speichert (in messenger.db):
   - OEFFENTLICHE Schluessel. Die geheimen bleiben auf den Handys.
   - den "Briefkasten": verschluesselte Nachrichten, bis sie abgeholt
     sind, aber NIE laenger als 24 Stunden
-  - verschluesselte Bilder und Aufnahmen (Ordner "dateien"), nach denselben Regeln
+  - verschluesselte Bilder, Aufnahmen und Videos (Ordner "dateien"), nach denselben Regeln
 
 Ein Konto bekommt nur, wer eine Einladung hat. Jede gilt einmal und 7 Tage.
 Wer in der App einladen darf, bestimmt FUCHSBAU_EINLADEN:
@@ -45,6 +45,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import socket
 import sqlite3
 import ssl
@@ -105,12 +106,18 @@ MAX_ANRUF_DAUER = 6 * 60 * 60
 TAG = 24 * 60 * 60
 MAX_FRIST = TAG         # laenger als 24 Stunden bleibt NICHTS liegen
 
-# Bilder und Aufnahmen kommen in Stuecken. Jedes ist genau gleich lang: 40 KB Inhalt und
+# Bilder, Aufnahmen und Videos kommen in Stuecken. Jedes ist genau gleich lang: 40 KB Inhalt und
 # 16 Bytes Echtheits-Siegel. So verraet auch die Laenge wenig.
 STUECK = 40 * 1024 + 16
-MAX_STUECKE = 1300      # pro Datei, etwa 50 MB
+MAX_STUECKE = 5000      # pro Datei, etwa 200 MB
+KLEIN = 1300            # bis etwa 50 MB. Mehr haben nur Videos.
 MAX_DATEIEN = 50        # wartende Dateien pro Absender
+MAX_ABSENDER = 50_000    # wartende Stuecke pro Absender, etwa 2 GB
 MAX_SPEICHER = int(os.environ.get("FUCHSBAU_MAX_SPEICHER", 4 * 1024**3))  # insgesamt
+# Diesen Teil bekommen grosse Videos nie. So geht ein Foto auch dann noch durch,
+# wenn gerade alle Videos verschicken.
+NUR_KLEINE = min(4 * 1024**3, MAX_SPEICHER // 4)
+FREI_LASSEN = 1024**3   # so viel bleibt auf der Festplatte immer frei
 MAX_MITGLIEDER = 20     # pro Gruppe
 MAX_GRUPPEN = 20        # pro Konto, das sie anlegt
 MAX_AUF_EINMAL = 8      # so viele Stuecke schickt der Server pro Bitte
@@ -1057,8 +1064,13 @@ def datei_anlegen(ich, paket):
             return ablehnen("Zu viele Anhaenge. Warte bitte eine Minute.")
         if abfrage("SELECT COUNT(*) FROM anhaenge WHERE von=?", ich)[0][0] >= MAX_DATEIEN:
             return ablehnen("Es warten schon zu viele Anhaenge.")
+        meine = abfrage("SELECT COALESCE(SUM(stuecke), 0) FROM anhaenge WHERE von=?", ich)[0][0]
+        if meine + stuecke > MAX_ABSENDER:
+            return ablehnen("Es warten schon zu viele Anhaenge.")
         belegt = abfrage("SELECT COALESCE(SUM(stuecke), 0) FROM anhaenge")[0][0]
-        if (belegt + stuecke) * STUECK > MAX_SPEICHER:
+        grenze = MAX_SPEICHER - (NUR_KLEINE if stuecke > KLEIN else 0)
+        if ((belegt + stuecke) * STUECK > grenze
+                or shutil.disk_usage(DATEI_ORDNER).free < FREI_LASSEN + stuecke * STUECK):
             return ablehnen("Der Server hat gerade keinen Platz mehr.")
         with db:
             nr = db.execute(

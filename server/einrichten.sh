@@ -50,9 +50,13 @@ if [ -d updates ]; then
 fi
 
 echo "3/4  Dienst ..."
-# Hoechstens die Haelfte vom freien Platz fuer wartende Bilder, nie ueber 4 GB.
-FREI=$(($(df --output=avail -B1 "$DATEN" | tail -1) / 2))
-PLATZ=$((FREI < 4294967296 ? FREI : 4294967296))
+# Fuer wartende Bilder und Videos: 10 GB bleiben immer frei, und nie ueber 19 GB
+# (15 davon fuer Videos). Auf einem kleinen Server die Haelfte vom freien Platz.
+GB=$((1024 * 1024 * 1024))
+BELEGT=$(du -sB1 "$DATEN/dateien" 2>/dev/null | cut -f1 || true)
+FREI=$(($(df --output=avail -B1 "$DATEN" | tail -1) + ${BELEGT:-0}))
+PLATZ=$((FREI - 10 * GB > FREI / 2 ? FREI - 10 * GB : FREI / 2))
+PLATZ=$((PLATZ < 19 * GB ? PLATZ : 19 * GB))
 cat > "/etc/systemd/system/$NAME.service" <<EOF
 [Unit]
 Description=Fuchsbau Messenger

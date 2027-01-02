@@ -25,6 +25,7 @@ class MainActivity : FlutterActivity() {
     override fun onResume() {
         super.onResume()
         VideoFenster.geschlossen()
+        FilmFenster.zurueck()
     }
 
     override fun onRequestPermissionsResult(
@@ -44,6 +45,7 @@ class MainActivity : FlutterActivity() {
             Bildwahl.FRAGE -> Bildwahl.ausgewaehlt(this, if (ok) data?.data else null)
             // Ein Foto ist da schon uebergeben. Dann passiert hier nichts mehr.
             Bildwahl.FOTO -> Bildwahl.beantworten(null)
+            Filmgeraet.FRAGE -> Filmgeraet.ausgewaehlt(this, if (ok) data?.data else null)
             Dateiwahl.SPEICHERN, Dateiwahl.OEFFNEN ->
                 Dateiwahl.ausgesucht(this, requestCode, if (ok) data?.data else null)
             ScannerFenster.FRAGE -> ScannerFenster.geschlossen()

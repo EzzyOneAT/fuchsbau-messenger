@@ -111,6 +111,9 @@ bool FlutterWindow::OnCreate() {
                                    GetHandle());
   video_ = std::make_unique<Video>(flutter_controller_->engine()->messenger(),
                                    GetHandle());
+  film_ = std::make_unique<Film>(
+      flutter_controller_->engine()->messenger(), GetHandle(), video_.get(),
+      [this] { return DateiWaehlen({L"Videos (MP4, MOV)", L"*.mp4;*.mov;*.m4v"}); });
   sperre_ = std::make_unique<Sperre>(flutter_controller_->engine()->messenger(),
                                      GetHandle());
 
@@ -174,6 +177,7 @@ void FlutterWindow::OnDestroy() {
   datei_ = nullptr;
   ton_ = nullptr;
   anruf_ = nullptr;
+  film_ = nullptr;
   video_ = nullptr;
   sperre_ = nullptr;
   if (flutter_controller_) {
@@ -203,6 +207,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       break;
     case Anruf::kAufgenommen:
       if (anruf_) anruf_->Weitergeben();
+      return 0;
+    case Film::kAufgabe:
+      Film::Erledigen(film_.get(), lparam);
       return 0;
     case Sperre::kFertig:
       if (sperre_) sperre_->Beantworten(wparam, lparam);
