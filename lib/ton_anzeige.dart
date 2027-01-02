@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 
 import 'farben.dart';
+import 'sprache.dart';
 import 'ton.dart';
 import 'tongeraet.dart';
 
@@ -174,7 +175,7 @@ class TonLeiste extends StatelessWidget {
               icon: Icon(spielt ? Icons.pause : Icons.play_arrow),
               iconSize: 32,
               color: Colors.white,
-              tooltip: spielt ? 'Pause' : 'Abspielen',
+              tooltip: spielt ? tr('Pause') : tr('Abspielen'),
             ),
             Expanded(
               child: LayoutBuilder(
@@ -385,7 +386,7 @@ class _AufnahmeLeisteState extends State<AufnahmeLeiste>
             onPressed: _verwerfen,
             icon: const Icon(Icons.delete_outline),
             color: Farben.warnung,
-            tooltip: 'Aufnahme löschen',
+            tooltip: tr('Aufnahme löschen'),
           ),
           Expanded(
             child: ton == null
@@ -404,13 +405,13 @@ class _AufnahmeLeisteState extends State<AufnahmeLeiste>
               onPressed: _anhalten,
               icon: const Icon(Icons.stop_circle_outlined),
               color: Farben.fuchs,
-              tooltip: 'Aufnahme anhalten',
+              tooltip: tr('Aufnahme anhalten'),
             ),
           const SizedBox(width: 8),
           IconButton.filled(
             onPressed: _laeuft || ton != null ? _senden : null,
             icon: const Icon(Icons.send),
-            tooltip: 'Sprachnachricht senden',
+            tooltip: tr('Sprachnachricht senden'),
           ),
         ],
       ),
@@ -421,7 +422,9 @@ class _AufnahmeLeisteState extends State<AufnahmeLeiste>
     return Row(
       children: [
         const SizedBox(width: 4),
-        const Icon(Icons.mic, color: Farben.warnung, semanticLabel: 'Aufnahme'),
+        Icon(Icons.mic, color: Farben.warnung, semanticLabel: tr(
+          'Aufnahme',
+        )),
         const SizedBox(width: 8),
         Text(
           Ton.text(_dauer),

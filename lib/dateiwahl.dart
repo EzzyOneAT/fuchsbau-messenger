@@ -2,11 +2,14 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
+import 'sprache.dart';
+
 /// Die Datei lässt sich nicht öffnen oder speichern. Den Text kann man direkt
 /// anzeigen.
 class DateiwahlFehler implements Exception {
-  final String text;
-  const DateiwahlFehler(this.text);
+  final String _text;
+  const DateiwahlFehler(this._text);
+  String get text => tr(_text);
 }
 
 /// Welche Dateien Windows in seinem Fenster zeigt.
@@ -35,7 +38,7 @@ class Dateiwahl {
     bool fremd = false,
   }) =>
       _versuchen(
-        'Die Datei konnte nicht gespeichert werden.',
+        tr('Die Datei konnte nicht gespeichert werden.'),
         () async {
           final endung = name.split('.').last;
           // Android schreibt selbst, Windows liefert nur den Dateinamen.
@@ -56,7 +59,7 @@ class Dateiwahl {
   /// null, wenn nichts ausgewählt wurde.
   static Future<({String name, Uint8List inhalt})?> oeffnen(Dateisorte sorte) =>
       _versuchen(
-        'Die Datei konnte nicht geöffnet werden. Mehr als 20 MB gehen nicht.',
+        tr('Die Datei konnte nicht geöffnet werden. Mehr als 20 MB gehen nicht.'),
         () async {
           final datei = await _kanal.invokeMethod<Object?>('oeffnen', {
             'sorte': _filter(sorte.text, sorte.endungen),

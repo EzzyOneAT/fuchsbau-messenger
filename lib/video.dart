@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 
 import 'meta.dart';
+import 'sprache.dart';
 import 'tiktok.dart';
 import 'youtube.dart';
 
@@ -55,9 +56,9 @@ abstract class Video {
       await _kanal.invokeMethod<void>('abspielen', seite);
       return null;
     } on PlatformException catch (fehler) {
-      return fehler.message ?? 'Das Video kann nicht abgespielt werden.';
+      return fehler.message ?? tr('Das Video kann nicht abgespielt werden.');
     } on MissingPluginException {
-      return 'Das geht auf diesem Gerät noch nicht.';
+      return tr('Das geht auf diesem Gerät noch nicht.');
     }
   }
 }

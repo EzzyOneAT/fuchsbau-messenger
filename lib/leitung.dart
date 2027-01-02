@@ -6,11 +6,13 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 
 import 'krypto/code_bindung.dart';
+import 'sprache.dart';
 
 /// Ein Fehler, dessen Text wir direkt anzeigen können.
 class VerbindungsFehler implements Exception {
-  final String text;
-  const VerbindungsFehler(this.text);
+  final String _text;
+  const VerbindungsFehler(this._text);
+  String get text => tr(_text);
   @override
   String toString() => 'VerbindungsFehler: $text';
 }
@@ -37,8 +39,11 @@ class Leitung {
     ..minimumTlsProtocolVersion = TlsProtocolVersion.tls1_3;
 
   static VerbindungsFehler _nichtErreichbar(Uri adresse) => VerbindungsFehler(
-        'Unter ${adresse.host}:${adresse.port} antwortet kein Server. Läuft '
-        'er, und stimmt die Adresse? Der Server-Code wurde noch nicht geprüft.',
+        tr(
+          'Unter {1}:{2} antwortet kein Server. Läuft '
+          'er, und stimmt die Adresse? Der Server-Code wurde noch nicht geprüft.',
+          [adresse.host, adresse.port],
+        ),
       );
 
   static String fingerabdruck(Uint8List der) =>

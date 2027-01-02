@@ -16,6 +16,7 @@ import 'schrift_seite.dart';
 import 'server_seite.dart';
 import 'sicherung_seite.dart';
 import 'sperre.dart';
+import 'sprache.dart';
 import 'status_seite.dart';
 import 'verbindung.dart';
 import 'version.dart';
@@ -83,7 +84,9 @@ class _EinstellungenSeiteState extends State<EinstellungenSeite>
   Future<void> _benachrichtigung(bool an) async {
     final klappt = await Melder.hintergrund(an);
     if (an && !klappt) {
-      _meldung('Bitte erlaube Benachrichtigungen in den Android-Einstellungen.');
+      _meldung(tr(
+        'Bitte erlaube Benachrichtigungen in den Android-Einstellungen.',
+      ));
       return;
     }
     await widget.verbindung.benachrichtigungenSetzen(an);
@@ -94,13 +97,37 @@ class _EinstellungenSeiteState extends State<EinstellungenSeite>
   Future<void> _sperre(bool an) async {
     switch (await Sperre.fragen()) {
       case Entsperrt.fehlt when an:
-        _meldung('Richte zuerst eine Bildschirmsperre (PIN, Finger oder '
-            'Gesicht) auf diesem Gerät ein.');
+        _meldung(tr(
+          'Richte zuerst eine Bildschirmsperre (PIN, Finger oder '
+          'Gesicht) auf diesem Gerät ein.',
+        ));
       case Entsperrt.ja || Entsperrt.fehlt:
         await widget.verbindung.sperreSetzen(an);
       case Entsperrt.nein:
-        _meldung('Das hat nicht geklappt. Nichts wurde geändert.');
+        _meldung(tr('Das hat nicht geklappt. Nichts wurde geändert.'));
     }
+  }
+
+  Future<void> _sprache() async {
+    final neu = await showDialog<Sprache>(
+      context: context,
+      builder: (dialog) => SimpleDialog(
+        title: Text(tr('Sprache')),
+        children: [
+          RadioGroup<Sprache>(
+            groupValue: widget.verbindung.sprache,
+            onChanged: (wert) => Navigator.pop(dialog, wert),
+            child: Column(
+              children: [
+                for (final s in Sprache.values)
+                  RadioListTile(value: s, title: Text(s.text)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+    if (neu != null) await widget.verbindung.spracheSetzen(neu);
   }
 
   void _server() {
@@ -118,7 +145,7 @@ class _EinstellungenSeiteState extends State<EinstellungenSeite>
   Future<void> _quellcode() async {
     if (await Quellcode.oeffnen()) return;
     await Clipboard.setData(const ClipboardData(text: Quellcode.adresse));
-    if (mounted) _meldung('Kein Browser gefunden. Die Adresse ist kopiert.');
+    if (mounted) _meldung(tr('Kein Browser gefunden. Die Adresse ist kopiert.'));
   }
 
   Future<void> _neues() async {
@@ -133,18 +160,18 @@ class _EinstellungenSeiteState extends State<EinstellungenSeite>
 
   Future<void> _loeschen() async {
     if (!widget.verbindung.verbunden) {
-      _meldung('Dafür muss die App mit dem Server verbunden sein.');
+      _meldung(tr('Dafür muss die App mit dem Server verbunden sein.'));
       return;
     }
     final ja = await nachfragen(
       context,
-      'Konto löschen?',
-      'Dein Code, deine Kontakte und alle Chats sind dann für immer weg.',
-      'Löschen',
+      tr('Konto löschen?'),
+      tr('Dein Code, deine Kontakte und alle Chats sind dann für immer weg.'),
+      tr('Löschen'),
     );
     if (!ja || !mounted) return;
     if (!widget.verbindung.kontoLoeschen()) {
-      _meldung('Gerade keine Verbindung zum Server.');
+      _meldung(tr('Gerade keine Verbindung zum Server.'));
       return;
     }
     Navigator.pop(context);
@@ -155,22 +182,24 @@ class _EinstellungenSeiteState extends State<EinstellungenSeite>
   Future<void> _abmelden() async {
     final ja = await nachfragen(
       context,
-      'Dieses Gerät abmelden?',
-      'Dein Konto und die Chats werden hier gelöscht. Auf deinem ersten Gerät '
-          'bleibt alles.',
-      'Abmelden',
+      tr('Dieses Gerät abmelden?'),
+      tr(
+        'Dein Konto und die Chats werden hier gelöscht. Auf deinem ersten Gerät '
+        'bleibt alles.',
+      ),
+      tr('Abmelden'),
     );
     if (!ja || !mounted) return;
     // Den Rest macht die App, sobald der Server es bestätigt.
     if (!widget.verbindung.geraetAbmelden()) {
-      _meldung('Dafür muss die App mit dem Server verbunden sein.');
+      _meldung(tr('Dafür muss die App mit dem Server verbunden sein.'));
     }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Einstellungen')),
+      appBar: AppBar(title: Text(tr('Einstellungen'))),
       body: Wischen(
         nachRechts: () => Navigator.pop(context),
         child: SafeArea(
@@ -196,7 +225,7 @@ class _EinstellungenSeiteState extends State<EinstellungenSeite>
                     Icons.circle,
                     color: Farben.fuer(widget.verbindung.meinStatus.lage),
                   ),
-                  title: const Text('Status'),
+                  title: Text(tr('Status')),
                   subtitle: Text(widget.verbindung.meinStatus.zeile(online: true)),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => _oeffnen(StatusSeite(verbindung: widget.verbindung)),
@@ -204,8 +233,10 @@ class _EinstellungenSeiteState extends State<EinstellungenSeite>
                 if (widget.verbindung.darfEinladen)
                   ListTile(
                     leading: const Icon(Icons.person_add_alt),
-                    title: const Text('Freund einladen'),
-                    subtitle: const Text('Für jemanden, der noch kein Konto hat'),
+                    title: Text(tr('Freund einladen')),
+                    subtitle: Text(tr(
+                      'Für jemanden, der noch kein Konto hat',
+                    )),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => _oeffnen(
                       EinladenSeite(
@@ -217,10 +248,10 @@ class _EinstellungenSeiteState extends State<EinstellungenSeite>
                 if (!widget.verbindung.istZweites) ...[
                   ListTile(
                     leading: const Icon(Icons.devices_outlined),
-                    title: const Text('Zweites Gerät'),
+                    title: Text(tr('Zweites Gerät')),
                     subtitle: Text(widget.verbindung.anderesDa
-                        ? 'Gekoppelt'
-                        : 'Dasselbe Konto auch am PC oder Tablet'),
+                        ? tr('Gekoppelt')
+                        : tr('Dasselbe Konto auch am PC oder Tablet')),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => _oeffnen(ZweitesGeraetSeite(
                       konto: widget.konto,
@@ -229,8 +260,10 @@ class _EinstellungenSeiteState extends State<EinstellungenSeite>
                   ),
                   ListTile(
                     leading: const Icon(Icons.save_outlined),
-                    title: const Text('Konto sichern'),
-                    subtitle: const Text('Für ein neues Gerät oder den Notfall'),
+                    title: Text(tr('Konto sichern')),
+                    subtitle: Text(tr(
+                      'Für ein neues Gerät oder den Notfall',
+                    )),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () =>
                         _oeffnen(SicherungSeite(verbindung: widget.verbindung)),
@@ -238,9 +271,9 @@ class _EinstellungenSeiteState extends State<EinstellungenSeite>
                 ],
                 ListTile(
                   leading: const Icon(Icons.block),
-                  title: const Text('Blockierte Kontakte'),
+                  title: Text(tr('Blockierte Kontakte')),
                   subtitle: Text(switch (widget.verbindung.blockierte.length) {
-                    0 => 'Niemand',
+                    0 => tr('Niemand'),
                     final zahl => '$zahl',
                   }),
                   trailing: const Icon(Icons.chevron_right),
@@ -250,26 +283,28 @@ class _EinstellungenSeiteState extends State<EinstellungenSeite>
                 const Divider(height: 24),
                 SwitchListTile(
                   secondary: const Icon(Icons.notifications_outlined),
-                  title: const Text('Benachrichtigungen'),
-                  subtitle: const Text(
-                    'Ohne Namen und Text. Google erfährt nichts davon.',
+                  title: Text(tr('Benachrichtigungen')),
+                  subtitle: Text(
+                    tr('Ohne Namen und Text. Google erfährt nichts davon.'),
                   ),
                   value: widget.verbindung.benachrichtigungen,
                   onChanged: _benachrichtigung,
                 ),
                 SwitchListTile(
                   secondary: const Icon(Icons.fingerprint),
-                  title: const Text('App-Sperre'),
-                  subtitle: const Text(
-                    'Öffnen nur mit Gesicht, Fingerabdruck oder der PIN dieses '
-                    'Geräts',
+                  title: Text(tr('App-Sperre')),
+                  subtitle: Text(
+                    tr(
+                      'Öffnen nur mit Gesicht, Fingerabdruck oder der PIN dieses '
+                      'Geräts',
+                    ),
                   ),
                   value: widget.verbindung.sperreAktiv,
                   onChanged: _sperre,
                 ),
                 ListTile(
                   leading: const Icon(Icons.palette_outlined),
-                  title: const Text('Farben'),
+                  title: Text(tr('Farben')),
                   subtitle: Text(widget.verbindung.design.text),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () =>
@@ -277,36 +312,47 @@ class _EinstellungenSeiteState extends State<EinstellungenSeite>
                 ),
                 ListTile(
                   leading: const Icon(Icons.format_size),
-                  title: const Text('Schriftgröße'),
+                  title: Text(tr('Schriftgröße')),
                   subtitle: Text(widget.verbindung.schrift.text),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () =>
                       _oeffnen(SchriftSeite(verbindung: widget.verbindung)),
                 ),
+                ListTile(
+                  leading: const Icon(Icons.translate),
+                  title: Text(tr('Sprache')),
+                  subtitle: Text(widget.verbindung.sprache.text),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: _sprache,
+                ),
                 if (_akkuFrei == false && widget.verbindung.benachrichtigungen)
                   ListTile(
                     leading: Icon(Icons.battery_alert, color: Farben.fuchs),
-                    title: const Text('Akkusparen bremst die App'),
-                    subtitle: const Text(
-                      'Antippen und erlauben, sonst kommen Nachrichten im '
-                      'Hintergrund verspätet an.',
+                    title: Text(tr('Akkusparen bremst die App')),
+                    subtitle: Text(
+                      tr(
+                        'Antippen und erlauben, sonst kommen Nachrichten im '
+                        'Hintergrund verspätet an.',
+                      ),
                     ),
                     onTap: Melder.akkuFragen,
                   ),
                 if (_dienstSichtbar == true &&
                     widget.verbindung.benachrichtigungen)
-                  const ListTile(
+                  ListTile(
                     leading: Icon(Icons.visibility_off_outlined),
-                    title: Text('„Fuchsbau wacht“ ausblenden'),
+                    title: Text(tr('„Fuchsbau wacht“ ausblenden')),
                     subtitle: Text(
-                      'Antippen und dort den Schalter ausschalten. Nachrichten '
-                      'kommen trotzdem weiter an.',
+                      tr(
+                        'Antippen und dort den Schalter ausschalten. Nachrichten '
+                        'kommen trotzdem weiter an.',
+                      ),
                     ),
                     onTap: Melder.dienstAusblenden,
                   ),
                 ListTile(
                   leading: const Icon(Icons.dns_outlined),
-                  title: const Text('Server'),
+                  title: Text(tr('Server')),
                   subtitle: Text(
                     '${widget.konto.adresse.host}:${widget.konto.adresse.port}',
                   ),
@@ -315,22 +361,24 @@ class _EinstellungenSeiteState extends State<EinstellungenSeite>
                 ),
                 ListTile(
                   leading: const Icon(Icons.privacy_tip_outlined),
-                  title: const Text('Datenschutz'),
-                  subtitle: const Text('Was gespeichert wird und was nicht'),
+                  title: Text(tr('Datenschutz')),
+                  subtitle: Text(tr('Was gespeichert wird und was nicht')),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => _oeffnen(const DatenschutzSeite()),
                 ),
                 ListTile(
                   leading: const Icon(Icons.code),
-                  title: const Text('Quellcode'),
-                  subtitle: const Text('Sieh nach, was die App wirklich tut'),
+                  title: Text(tr('Quellcode')),
+                  subtitle: Text(tr('Sieh nach, was die App wirklich tut')),
                   trailing: const Icon(Icons.open_in_new),
                   onTap: _quellcode,
                 ),
                 ListTile(
                   leading: const Icon(Icons.description_outlined),
-                  title: const Text('Lizenzen'),
-                  subtitle: const Text('Wer an den benutzten Teilen mitgebaut hat'),
+                  title: Text(tr('Lizenzen')),
+                  subtitle: Text(tr(
+                    'Wer an den benutzten Teilen mitgebaut hat',
+                  )),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => showLicensePage(
                     context: context,
@@ -340,7 +388,7 @@ class _EinstellungenSeiteState extends State<EinstellungenSeite>
                 ListTile(
                   leading: const Icon(Icons.system_update_outlined),
                   title: const Text('Version $versionsName'),
-                  subtitle: const Text('Antippen: Was ist neu?'),
+                  subtitle: Text(tr('Antippen: Was ist neu?')),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: _neues,
                 ),
@@ -350,8 +398,8 @@ class _EinstellungenSeiteState extends State<EinstellungenSeite>
                       ? Icons.logout
                       : Icons.delete_outline),
                   title: Text(widget.verbindung.istZweites
-                      ? 'Dieses Gerät abmelden'
-                      : 'Konto löschen'),
+                      ? tr('Dieses Gerät abmelden')
+                      : tr('Konto löschen')),
                   iconColor: Farben.warnung,
                   textColor: Farben.warnung,
                   onTap: widget.verbindung.istZweites ? _abmelden : _loeschen,

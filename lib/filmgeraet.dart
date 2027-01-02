@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 
 import 'mp4.dart';
 import 'quelle.dart';
+import 'sprache.dart';
 
 /// Ein Video vom eigenen Gerät. Es bleibt dort, wo es ist: Gelesen werden nur
 /// die Stellen, die gerade gebraucht werden.
@@ -147,7 +148,9 @@ abstract final class Filmgeraet {
     try {
       return await aufgabe();
     } on PlatformException catch (fehler) {
-      throw FilmFehler(fehler.message ?? 'Das geht auf diesem Gerät leider nicht.');
+      throw FilmFehler(fehler.message ?? tr(
+        'Das geht auf diesem Gerät leider nicht.',
+      ));
     } on MissingPluginException {
       throw const FilmFehler('Das geht auf diesem Gerät noch nicht.');
     }

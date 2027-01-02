@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'sprache.dart';
 import 'status.dart';
 
 /// Die Farben, zwischen denen man wählen kann. Ein eigenes dazu: eine weitere
@@ -73,7 +74,7 @@ enum Farbschema {
   );
 
   const Farbschema(
-    this.text, {
+    this._text, {
     required this.hintergrund,
     required this.leiste,
     required this.karte,
@@ -84,7 +85,8 @@ enum Farbschema {
     required this.aufAkzent,
   });
 
-  final String text;
+  final String _text;
+  String get text => tr(_text);
   final Color hintergrund;
   final Color leiste;
   final Color karte;

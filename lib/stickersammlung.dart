@@ -5,6 +5,7 @@ import 'bild_saeubern.dart';
 import 'dateien.dart';
 import 'krypto/tresor.dart';
 import 'nachricht.dart';
+import 'sprache.dart';
 
 /// Die eigenen Sticker auf diesem Gerät.
 ///
@@ -48,7 +49,7 @@ class Stickersammlung {
 
   Future<void> hinzufuegen(Uint8List png) async {
     if (alle.length >= hoechstens) {
-      throw const BildFehler('Mehr als $hoechstens Sticker gehen nicht.');
+      throw BildFehler(tr('Mehr als {1} Sticker gehen nicht.', [hoechstens]));
     }
     final bild = pruefen(png);
     final id = base64Url.encode(Tresor.zufall(12));

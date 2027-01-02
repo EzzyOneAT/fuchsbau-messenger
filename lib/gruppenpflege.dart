@@ -7,6 +7,7 @@ import 'gruppe.dart';
 import 'gruppen.dart';
 import 'krypto/tresor.dart';
 import 'postfach.dart';
+import 'sprache.dart';
 
 /// Was der Server über eine Gruppe weiß: nur Codes, keine Namen.
 class _AmServer {
@@ -170,7 +171,10 @@ class Gruppenpflege {
       } else if (s == null || s.chef != g.chef) {
         await _postfach.gruppeVergessen(g.id);
         if (g.beigetreten) {
-          _melden('Die Gruppe „${g.name}“ wurde aufgelöst, oder du wurdest entfernt.');
+          _melden(tr(
+            'Die Gruppe „{1}“ wurde aufgelöst, oder du wurdest entfernt.',
+            [g.name],
+          ));
         }
         continue;
       } else {

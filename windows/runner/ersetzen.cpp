@@ -8,6 +8,8 @@
 #include <system_error>
 #include <utility>
 
+#include "utils.h"
+
 namespace fs = std::filesystem;
 
 namespace {
@@ -75,8 +77,10 @@ bool Ersetzen(const std::vector<std::string>& argumente, int* ergebnis) {
 
   if (*ergebnis != EXIT_SUCCESS) {
     ::MessageBoxW(nullptr,
-                  L"Das Update konnte nicht installiert werden. Darf das "
-                  L"Programm in seinen eigenen Ordner schreiben?",
+                  Tr(L"Das Update konnte nicht installiert werden. Darf das "
+                     L"Programm in seinen eigenen Ordner schreiben?",
+                     L"The update couldn't be installed. Is the program "
+                     L"allowed to write to its own folder?"),
                   L"Fuchsbau Messenger", MB_ICONWARNING | MB_SETFOREGROUND);
   }
   ::ShellExecuteW(nullptr, nullptr, (ziel / kProgramm).c_str(), nullptr,

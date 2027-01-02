@@ -5,14 +5,16 @@ import 'dart:typed_data';
 import 'package:libsignal/libsignal.dart';
 
 import '../code.dart';
+import '../sprache.dart';
 import 'code_bindung.dart';
 import 'signal_speicher.dart';
 import 'tresor.dart';
 
 /// Ein Fehler, dessen Text wir direkt anzeigen können.
 class KryptoFehler implements Exception {
-  final String text;
-  const KryptoFehler(this.text);
+  final String _text;
+  const KryptoFehler(this._text);
+  String get text => tr(_text);
   @override
   String toString() => 'KryptoFehler: $text';
 }

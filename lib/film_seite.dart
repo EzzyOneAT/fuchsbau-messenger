@@ -11,6 +11,7 @@ import 'farben.dart';
 import 'filmgeraet.dart';
 import 'mp4.dart';
 import 'nachricht.dart';
+import 'sprache.dart';
 import 'verbindung.dart';
 
 /// „1:04“ oder „1:02:03“
@@ -49,7 +50,7 @@ Future<String?> videoAnsehen(
   } on FilmFehler catch (fehler) {
     return fehler.text;
   } on DateiFehler {
-    return 'Das Video ist nicht mehr da.';
+    return tr('Das Video ist nicht mehr da.');
   } finally {
     verbindung.removeListener(pruefen);
     await video?.schliessen();
@@ -212,12 +213,12 @@ class _FilmSeiteState extends State<FilmSeite> {
   /// null, wenn man es ganz bis zum Ende will.
   Duration? get _schluss => _bis >= widget.film.dauer ? null : _bis;
 
-  Future<void> _vorschau() => _arbeiten('Vorschau', () async {
+  Future<void> _vorschau() => _arbeiten(tr('Vorschau'), () async {
         final video = await widget.film.saeubern(von: _von, bis: _schluss);
         await Filmgeraet.abspielen(video);
       });
 
-  Future<void> _senden() => _arbeiten('Wird vorbereitet', () async {
+  Future<void> _senden() => _arbeiten(tr('Wird vorbereitet'), () async {
         final film = await _verkleinert();
         if (film == null) return;
         final ganz = identical(film, widget.film);
@@ -226,11 +227,11 @@ class _FilmSeiteState extends State<FilmSeite> {
           bis: ganz ? _schluss : null,
         );
         if (_abgebrochen || !mounted) return;
-        _zeigen('Wird verschlüsselt', 0);
+        _zeigen(tr('Wird verschlüsselt'), 0);
         final fehler = await widget.senden(
           video,
           _text.text.trim(),
-          (wert) => _zeigen('Wird verschlüsselt', wert),
+          (wert) => _zeigen(tr('Wird verschlüsselt'), wert),
         );
         if (fehler != null) throw FilmFehler(fehler);
         if (mounted) Navigator.pop(context, true);
@@ -243,7 +244,7 @@ class _FilmSeiteState extends State<FilmSeite> {
     if (kante == null) return film;
     final plan = _schaetzen(_qualitaet);
     if (plan == null) throw const FilmFehler('Das Video ist zu lang.');
-    _zeigen('Wird verkleinert', 0);
+    _zeigen(tr('Wird verkleinert'), 0);
     final faktor = min(1.0, kante / min(film.breite, film.hoehe));
     // Die Technik verlangt gerade Zahlen.
     int gerade(int zahl) => (zahl * faktor / 2).round() * 2;
@@ -254,7 +255,7 @@ class _FilmSeiteState extends State<FilmSeite> {
       bitrate: plan.bitrate,
       von: _von,
       bis: _bis,
-      fortschritt: (wert) => _zeigen('Wird verkleinert', wert),
+      fortschritt: (wert) => _zeigen(tr('Wird verkleinert'), wert),
     );
     if (quelle == null) return null;
     return film.mitBildern(await Film.lesen(quelle), _von, _bis);
@@ -282,7 +283,7 @@ class _FilmSeiteState extends State<FilmSeite> {
     } on FilmFehler catch (fehler) {
       problem = fehler.text;
     } on DateiFehler {
-      problem = 'Das Video konnte nicht gespeichert werden.';
+      problem = tr('Das Video konnte nicht gespeichert werden.');
     } finally {
       if (mounted) setState(() => _arbeit = null);
     }
@@ -302,15 +303,15 @@ class _FilmSeiteState extends State<FilmSeite> {
   Future<void> _verwerfen() async {
     final ja = await nachfragen(
       context,
-      'Aufnahme löschen?',
-      'Sie ist nirgends gespeichert, auch nicht in deiner Galerie.',
-      'Löschen',
+      tr('Aufnahme löschen?'),
+      tr('Sie ist nirgends gespeichert, auch nicht in deiner Galerie.'),
+      tr('Löschen'),
     );
     if (ja && mounted) Navigator.pop(context);
   }
 
   /// Beim Verschlüsseln gibt es kein Zurück mehr, das dauert nur kurz.
-  bool get _aufhaltbar => _arbeit == 'Wird verkleinert';
+  bool get _aufhaltbar => _arbeit == tr('Wird verkleinert');
 
   @override
   Widget build(BuildContext context) {
@@ -324,7 +325,7 @@ class _FilmSeiteState extends State<FilmSeite> {
         if (_arbeit == null) unawaited(_verwerfen());
       },
       child: Scaffold(
-        appBar: AppBar(title: Text('Video an ${widget.empfaenger}')),
+        appBar: AppBar(title: Text(tr('Video an {1}', [widget.empfaenger]))),
         body: SafeArea(
           child: Column(
             children: [
@@ -346,7 +347,7 @@ class _FilmSeiteState extends State<FilmSeite> {
                   ],
                 ),
               ),
-              _arbeit == null || _arbeit == 'Vorschau'
+              _arbeit == null || _arbeit == tr('Vorschau')
                   ? _sendenZeile(plan != null && _arbeit == null)
                   : _fortschritt(),
             ],
@@ -367,7 +368,7 @@ class _FilmSeiteState extends State<FilmSeite> {
                 bild,
                 fit: BoxFit.contain,
                 gaplessPlayback: true,
-                semanticLabel: 'Standbild',
+                semanticLabel: tr('Standbild'),
                 errorBuilder: (_, _, _) => const SizedBox(),
               ),
             Center(
@@ -375,7 +376,7 @@ class _FilmSeiteState extends State<FilmSeite> {
                 onPressed: _arbeit == null ? _vorschau : null,
                 iconSize: 36,
                 icon: const Icon(Icons.play_arrow),
-                tooltip: 'Ausschnitt ansehen',
+                tooltip: tr('Ausschnitt ansehen'),
               ),
             ),
           ],
@@ -402,12 +403,12 @@ class _FilmSeiteState extends State<FilmSeite> {
           alignment: WrapAlignment.spaceBetween,
           spacing: 16,
           children: [
-            Text('Von ${dauerText(_von)}'),
+            Text(tr('Von {1}', [dauerText(_von)])),
             Text(
-              'Länge ${dauerText(_bis - _von)}',
+              tr('Länge {1}', [dauerText(_bis - _von)]),
               style: const TextStyle(fontWeight: FontWeight.w600),
             ),
-            Text('Bis ${dauerText(_bis)}'),
+            Text(tr('Bis {1}', [dauerText(_bis)])),
           ],
         ),
       ],
@@ -438,33 +439,43 @@ class _FilmSeiteState extends State<FilmSeite> {
       title: Text(
         plan == null
             ? q.text
-            : '${q.text}, ${q.kante == null ? '' : 'etwa '}${groesseText(plan.bytes)}',
+            : q.kante == null
+                ? '${q.text}, ${groesseText(plan.bytes)}'
+                : tr('{1}, etwa {2}', [q.text, groesseText(plan.bytes)]),
       ),
       subtitle: Text(
         switch ((q.kante, plan)) {
-          (null, null) => 'Größer als 200 MB. Kürze oder verkleinere es.',
-          (null, _) when film.h265 => 'Unverändert. Manche PCs können dieses '
-              'Format (H.265) nicht abspielen.',
-          (null, _) => 'Unverändert, in voller Qualität',
+          (null, null) => tr('Größer als 200 MB. Kürze oder verkleinere es.'),
+          (null, _) when film.h265 => tr(
+            'Unverändert. Manche PCs können dieses '
+            'Format (H.265) nicht abspielen.',
+          ),
+          (null, _) => tr('Unverändert, in voller Qualität'),
           (_, null) => widget.verkleinerbar
-              ? 'Dafür ist der Ausschnitt zu lang.'
-              : 'Geht am Handy erst ab Android 11.',
-          _ when groesser => 'Wird größer als das Original, läuft aber auf '
-              'jedem Gerät.',
-          _ => 'Neu komprimiert. Läuft auf jedem Gerät.',
+              ? tr('Dafür ist der Ausschnitt zu lang.')
+              : tr('Geht am Handy erst ab Android 11.'),
+          _ when groesser => tr(
+            'Wird größer als das Original, läuft aber auf '
+            'jedem Gerät.',
+          ),
+          _ => tr('Neu komprimiert. Läuft auf jedem Gerät.'),
         },
       ),
     );
   }
 
   String _hinweis(Object? plan) => [
-        if (plan == null) 'Höchstens 200 MB: Zieh die Punkte näher zusammen.',
+        if (plan == null) tr('Höchstens 200 MB: Zieh die Punkte näher zusammen.'),
         if (_von > widget.film.schnitte.first)
-          'Der Anfang geht nur an festen Stellen, sonst müssten die Bilder '
-              'davor versteckt mitkommen.',
-        if (widget.film.tonFehlt) 'Der Ton hat ein fremdes Format und fehlt.',
-        'Ort, Datum und andere versteckte Daten werden entfernt. '
-            'Nach dem Ansehen löscht sich das Video.',
+          tr(
+            'Der Anfang geht nur an festen Stellen, sonst müssten die Bilder '
+            'davor versteckt mitkommen.',
+          ),
+        if (widget.film.tonFehlt) tr('Der Ton hat ein fremdes Format und fehlt.'),
+        tr(
+          'Ort, Datum und andere versteckte Daten werden entfernt. '
+          'Nach dem Ansehen löscht sich das Video.',
+        ),
       ].join(' ');
 
   Widget _sendenZeile(bool erlaubt) => Padding(
@@ -479,8 +490,8 @@ class _FilmSeiteState extends State<FilmSeite> {
                 maxLength: 1000,
                 textCapitalization: TextCapitalization.sentences,
                 enableIMEPersonalizedLearning: false,
-                decoration: const InputDecoration(
-                  hintText: 'Text dazu (muss nicht sein)',
+                decoration: InputDecoration(
+                  hintText: tr('Text dazu (muss nicht sein)'),
                   counterText: '',
                   isDense: true,
                 ),
@@ -490,7 +501,7 @@ class _FilmSeiteState extends State<FilmSeite> {
             IconButton.filled(
               onPressed: erlaubt ? _senden : null,
               icon: const Icon(Icons.send),
-              tooltip: 'Video senden',
+              tooltip: tr('Video senden'),
             ),
           ],
         ),
@@ -511,7 +522,7 @@ class _FilmSeiteState extends State<FilmSeite> {
               ),
             ),
             if (_aufhaltbar)
-              TextButton(onPressed: _abbrechen, child: const Text('Abbrechen')),
+              TextButton(onPressed: _abbrechen, child: Text(tr('Abbrechen'))),
           ],
         ),
       );

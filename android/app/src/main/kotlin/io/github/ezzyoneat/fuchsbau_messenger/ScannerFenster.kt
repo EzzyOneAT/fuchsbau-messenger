@@ -32,7 +32,12 @@ class ScannerFenster : KameraFenster() {
 
     override val gefragt get() = frage != null
     override val ohneErlaubnis =
-        "Ohne die Erlaubnis für die Kamera geht das nicht. Du kannst den Text aber auch einfügen."
+        tr(
+            "Ohne die Erlaubnis für die Kamera geht das nicht. Du kannst den Text aber auch " +
+                "einfügen.",
+            "This doesn't work without permission to use the camera. But you can also paste " +
+                "the text.",
+        )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,7 +45,7 @@ class ScannerFenster : KameraFenster() {
     }
 
     override fun aufbauen(rand: Int): View {
-        hinweis.text = "Halte die Kamera auf den QR-Code."
+        hinweis.text = tr("Halte die Kamera auf den QR-Code.", "Point the camera at the QR code.")
         hinweis.setBackgroundColor(0xB0050D14.toInt())
         hinweis.setPadding(rand, rand, rand, 3 * rand)
         return FrameLayout(this).apply {

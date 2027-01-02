@@ -55,11 +55,17 @@ class VideoFenster : Activity() {
     private var vollbild: View? = null
     private var haenger = 0
     private val uhr = Handler(Looper.getMainLooper())
-    private val zuLangsam = Runnable { scheitern("Das Video lädt nicht. Hast du Internet?") }
+    private val zuLangsam = Runnable { scheitern(tr(
+        "Das Video lädt nicht. Hast du Internet?",
+        "The video isn't loading. Do you have internet?",
+    )) }
 
     // Alle Netze ausser VPN: Ein VPN bleibt auch im Flugmodus "verbunden".
     private val netze = mutableSetOf<Network>()
-    private val ohneNetz = Runnable { scheitern("Kein Internet. Ist der Flugmodus an?") }
+    private val ohneNetz = Runnable { scheitern(tr(
+        "Kein Internet. Ist der Flugmodus an?",
+        "No internet. Is airplane mode on?",
+    )) }
     private val netzWache = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(netz: Network) = runOnUiThread {
             netze += netz
@@ -88,7 +94,7 @@ class VideoFenster : Activity() {
                 Button(this@VideoFenster).apply {
                     text = "✕"
                     textSize = 20f
-                    contentDescription = "Schließen"
+                    contentDescription = tr("Schließen", "Close")
                     setTextColor(WEISS)
                     setBackgroundColor(0x66000000)
                     setOnClickListener { finish() }
@@ -146,7 +152,10 @@ class VideoFenster : Activity() {
             }
 
             override fun onRenderProcessGone(view: WebView, was: RenderProcessGoneDetail): Boolean {
-                scheitern("Der Player ist abgestürzt. Vielleicht ist gerade zu wenig Speicher frei.")
+                scheitern(tr(
+                    "Der Player ist abgestürzt. Vielleicht ist gerade zu wenig Speicher frei.",
+                    "The player crashed. Maybe there isn't enough memory right now.",
+                ))
                 return true
             }
         }
@@ -207,7 +216,7 @@ class VideoFenster : Activity() {
                 })
                 addView(
                     Button(context).apply {
-                        text = "Nochmal"
+                        text = tr("Nochmal", "Try again")
                         setOnClickListener { recreate() }
                     },
                     LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)

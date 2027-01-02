@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'bild_saeubern.dart';
+import 'sprache.dart';
 
 /// Holt ein Bild von der Bildauswahl des Geräts oder von der Kamera.
 ///
@@ -31,7 +32,9 @@ class Bildwahl {
     try {
       ergebnis = await _kanal.invokeMethod<Object?>(wie);
     } on PlatformException catch (fehler) {
-      throw BildFehler(fehler.message ?? 'Das Bild konnte nicht geöffnet werden.');
+      throw BildFehler(fehler.message ?? tr(
+        'Das Bild konnte nicht geöffnet werden.',
+      ));
     } on MissingPluginException {
       throw const BildFehler('Das geht auf diesem Gerät noch nicht.');
     }

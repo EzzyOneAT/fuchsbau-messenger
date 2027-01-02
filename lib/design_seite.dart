@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'bausteine.dart';
 import 'farben.dart';
+import 'sprache.dart';
 import 'verbindung.dart';
 
 /// Die Farben der App. Antippen genügt, es gilt sofort.
@@ -11,7 +12,7 @@ class DesignSeite extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Farben')),
+        appBar: AppBar(title: Text(tr('Farben'))),
         body: SafeArea(
           child: ListenableBuilder(
             listenable: verbindung,
@@ -19,8 +20,8 @@ class DesignSeite extends StatelessWidget {
               padding: const EdgeInsets.all(16),
               children: [
                 for (final schema in Farbschema.values) _karte(schema),
-                const Text(
-                  'Gilt nur auf diesem Gerät.',
+                Text(
+                  tr('Gilt nur auf diesem Gerät.'),
                   textAlign: TextAlign.center,
                   style: TextStyle(color: Farben.leise),
                 ),
@@ -80,8 +81,8 @@ class DesignSeite extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Musterblase('Wie gefällt dir das?', schema.fremdeBlase),
-                      Musterblase('Sehr!', schema.eigeneBlase, rechts: true),
+                      Musterblase(tr('Wie gefällt dir das?'), schema.fremdeBlase),
+                      Musterblase(tr('Sehr!'), schema.eigeneBlase, rechts: true),
                     ],
                   ),
                 ),

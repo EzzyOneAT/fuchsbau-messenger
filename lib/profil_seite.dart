@@ -10,6 +10,7 @@ import 'bildwahl.dart';
 import 'farben.dart';
 import 'modelle.dart';
 import 'profilbilder.dart';
+import 'sprache.dart';
 import 'verbindung.dart';
 
 /// Der eigene Name und das eigene Profilbild.
@@ -60,12 +61,14 @@ class _ProfilSeiteState extends State<ProfilSeite> {
 
   Future<void> _umbenennen() async {
     final name = _name.text.trim();
-    if (name.isEmpty) return _meldung('Bitte gib einen Namen ein.');
-    if (name == widget.verbindung.meinName) return _meldung('So heißt du schon.');
+    if (name.isEmpty) return _meldung(tr('Bitte gib einen Namen ein.'));
+    if (name == widget.verbindung.meinName) {
+      return _meldung(tr('So heißt du schon.'));
+    }
     // Klappt es nicht, zeigt die Hauptseite den Grund.
     if (!await widget.verbindung.nameAendern(name) || !mounted) return;
     FocusScope.of(context).unfocus();
-    _meldung('Du heißt jetzt $name.');
+    _meldung(tr('Du heißt jetzt {1}.', [name]));
   }
 
   Future<void> _waehlen(Future<SauberesBild?> Function() quelle) async {
@@ -119,7 +122,7 @@ class _ProfilSeiteState extends State<ProfilSeite> {
     final neu = _neu;
     final altes = widget.verbindung.profilbild(widget.konto.code);
     return Scaffold(
-      appBar: AppBar(title: const Text('Profil')),
+      appBar: AppBar(title: Text(tr('Profil'))),
       body: SafeArea(
         // Das Bild scrollt nicht mit, sonst könnte man es nicht verschieben.
         child: OrientationBuilder(
@@ -162,9 +165,11 @@ class _ProfilSeiteState extends State<ProfilSeite> {
                   maxLength: 20,
                   onSubmitted: (_) => _tun(_umbenennen),
                   decoration: InputDecoration(
-                    labelText: 'Dein Name',
-                    helperText: 'Deine Kontakte sehen im Chat, dass du dich '
-                        'umbenannt hast. Dein Code bleibt gleich.',
+                    labelText: tr('Dein Name'),
+                    helperText: tr(
+                      'Deine Kontakte sehen im Chat, dass du dich '
+                      'umbenannt hast. Dein Code bleibt gleich.',
+                    ),
                     helperMaxLines: 8,
                     suffixIcon: IconButton(
                       onPressed: knopf(_umbenennen),
@@ -174,7 +179,7 @@ class _ProfilSeiteState extends State<ProfilSeite> {
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
                           : const Icon(Icons.check),
-                      tooltip: 'Namen speichern',
+                      tooltip: tr('Namen speichern'),
                     ),
                   ),
                 ),
@@ -182,10 +187,12 @@ class _ProfilSeiteState extends State<ProfilSeite> {
               ],
               Text(
                 ausgesucht
-                    ? 'Schiebe und zoome das Bild, bis der Kreis passt.'
-                    : 'Dein Profilbild sehen nur deine Kontakte. Es geht '
-                        'verschlüsselt an ihre Geräte und bleibt dort, bis du '
-                        'es änderst oder entfernst.',
+                    ? tr('Schiebe und zoome das Bild, bis der Kreis passt.')
+                    : tr(
+                      'Dein Profilbild sehen nur deine Kontakte. Es geht '
+                      'verschlüsselt an ihre Geräte und bleibt dort, bis du '
+                      'es änderst oder entfernst.',
+                    ),
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: Farben.leise),
               ),
@@ -193,7 +200,7 @@ class _ProfilSeiteState extends State<ProfilSeite> {
               if (ausgesucht) ...[
                 FilledButton(
                   onPressed: knopf(_uebernehmen),
-                  child: const Text('Übernehmen'),
+                  child: Text(tr('Übernehmen')),
                 ),
                 const SizedBox(height: 8),
               ],
@@ -201,20 +208,20 @@ class _ProfilSeiteState extends State<ProfilSeite> {
                 OutlinedButton.icon(
                   onPressed: knopf(() => _waehlen(Bildwahl.aufnehmen)),
                   icon: const Icon(Icons.photo_camera_outlined),
-                  label: const Text('Foto aufnehmen'),
+                  label: Text(tr('Foto aufnehmen')),
                 ),
                 const SizedBox(height: 8),
               ],
               OutlinedButton.icon(
                 onPressed: knopf(() => _waehlen(Bildwahl.waehlen)),
                 icon: const Icon(Icons.image_outlined),
-                label: Text(ausgesucht ? 'Anderes Bild' : 'Bild auswählen'),
+                label: Text(ausgesucht ? tr('Anderes Bild') : tr('Bild auswählen')),
               ),
               if (!ausgesucht && vorhanden)
                 TextButton.icon(
                   onPressed: knopf(() => _speichern(null)),
                   icon: const Icon(Icons.delete_outline),
-                  label: const Text('Bild entfernen'),
+                  label: Text(tr('Bild entfernen')),
                 ),
             ],
           ),

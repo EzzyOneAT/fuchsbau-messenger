@@ -72,12 +72,14 @@ class OfficePruefer {
       switch (endung) {
         'emf' || 'wmf' || 'svg' => DokumentFehler(
             'Das Dokument enthält eine Vektorgrafik. Darin lassen sich Befehle '
-            'verstecken. Speichere es in ${art.text} als PDF und schick das.',
+            'verstecken. Speichere es in {1} als PDF und schick das.',
+            [art.text],
           ),
         _ => DokumentFehler(
             'Aus Sicherheitsgründen gesperrt: Im Dokument steckt eine andere '
             'Datei, zum Beispiel ein Makro oder ein eingebettetes Dokument. '
-            'Speichere es in ${art.text} als PDF und schick das.',
+            'Speichere es in {1} als PDF und schick das.',
+            [art.text],
           ),
       };
 

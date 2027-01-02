@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'sprache.dart';
+
 // Säubert Links, bevor sie das Gerät verlassen. Ohne Flutter, weil auch der
 // Testfuchs das benutzt.
 
@@ -164,13 +166,17 @@ List<({int ab, int bis, Uri ziel})> linksFinden(String text) => [
 /// Was an einer Adresse verdächtig ist.
 List<String> linkWarnungen(Uri link) => [
       if (link.isScheme('http'))
-        'Die Verbindung dorthin ist nicht verschlüsselt.',
+        tr('Die Verbindung dorthin ist nicht verschlüsselt.'),
       if (_hostNummer.hasMatch(link.host))
-        'Die Adresse ist nur eine Nummer. Richtige Webseiten haben fast immer '
-            'einen Namen.',
+        tr(
+          'Die Adresse ist nur eine Nummer. Richtige Webseiten haben fast immer '
+          'einen Namen.',
+        ),
       if (link.host.contains('xn--'))
-        'Im Namen stecken besondere Buchstaben. Damit ahmen Betrüger gern '
-            'bekannte Seiten nach.',
+        tr(
+          'Im Namen stecken besondere Buchstaben. Damit ahmen Betrüger gern '
+          'bekannte Seiten nach.',
+        ),
     ];
 
 /// Ein Dienst, dessen Teilen-Knopf Kurzlinks erzeugt.

@@ -6,6 +6,7 @@ import 'farben.dart';
 import 'leitung.dart';
 import 'sicherung.dart';
 import 'sperre.dart';
+import 'sprache.dart';
 import 'verbindung.dart';
 
 /// Schreibt das Konto in eine verschlüsselte Datei.
@@ -38,7 +39,7 @@ class _SicherungSeiteState extends State<SicherungSeite> {
     final v = widget.verbindung;
     final sicherung = v.sicherungErstellen();
     if (_laeuft || sicherung == null) return;
-    if (!v.verbunden) return _meldung('Gerade keine Verbindung zum Server.');
+    if (!v.verbunden) return _meldung(tr('Gerade keine Verbindung zum Server.'));
     setState(() => _laeuft = true);
     try {
       final tag = DateTime.now().toIso8601String().substring(0, 10);
@@ -51,7 +52,9 @@ class _SicherungSeiteState extends State<SicherungSeite> {
       if (await v.sicherungGilt(sicherung)) {
         if (mounted) setState(() => _fertig = true);
       } else {
-        _meldung('Diese Datei gilt noch nicht. Speichere sie bitte noch einmal.');
+        _meldung(tr(
+          'Diese Datei gilt noch nicht. Speichere sie bitte noch einmal.',
+        ));
       }
     } on DateiwahlFehler catch (fehler) {
       _meldung(fehler.text);
@@ -64,7 +67,7 @@ class _SicherungSeiteState extends State<SicherungSeite> {
   Widget build(BuildContext context) {
     final passwort = _passwort;
     return Scaffold(
-      appBar: AppBar(title: const Text('Konto sichern')),
+      appBar: AppBar(title: Text(tr('Konto sichern'))),
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -83,33 +86,39 @@ class _SicherungSeiteState extends State<SicherungSeite> {
   }
 
   List<Widget> _erklaerung() => [
-        const Text(
-          'Geht dein Gerät kaputt oder verloren, ist dein Konto ohne Sicherung '
-          'für immer weg. Hier speicherst du es in einer verschlüsselten Datei.',
+        Text(
+          tr(
+            'Geht dein Gerät kaputt oder verloren, ist dein Konto ohne Sicherung '
+            'für immer weg. Hier speicherst du es in einer verschlüsselten Datei.',
+          ),
         ),
         const SizedBox(height: 16),
-        const Text(
-          'Enthalten: dein Code, deine Kontakte und Gruppen, dein Profilbild und '
-          'deine Einstellungen.\n\n'
-          'Nicht enthalten: deine Chats. Und Gruppen, die du erst danach '
-          'anlegst.',
+        Text(
+          tr(
+            'Enthalten: dein Code, deine Kontakte und Gruppen, dein Profilbild und '
+            'deine Einstellungen.\n\n'
+            'Nicht enthalten: deine Chats. Und Gruppen, die du erst danach '
+            'anlegst.',
+          ),
           style: TextStyle(color: Farben.leise),
         ),
         const SizedBox(height: 16),
-        const Text(
-          'Es gilt immer nur deine neueste Sicherung. Die alten kannst du löschen.',
+        Text(
+          tr(
+            'Es gilt immer nur deine neueste Sicherung. Die alten kannst du löschen.',
+          ),
           style: TextStyle(color: Farben.leise),
         ),
         const SizedBox(height: 24),
         FilledButton(
           onPressed: _anfangen,
-          child: const Text('Sicherung erstellen'),
+          child: Text(tr('Sicherung erstellen')),
         ),
       ];
 
   List<Widget> _schritte(String passwort) => [
-        const Text(
-          '1. Schreib dir dieses Passwort auf Papier.',
+        Text(
+          tr('1. Schreib dir dieses Passwort auf Papier.'),
           style: TextStyle(fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 12),
@@ -130,33 +139,35 @@ class _SicherungSeiteState extends State<SicherungSeite> {
         TextButton.icon(
           onPressed: () => Clipboard.setData(ClipboardData(text: passwort)),
           icon: const Icon(Icons.copy),
-          label: const Text('Passwort kopieren'),
+          label: Text(tr('Passwort kopieren')),
         ),
-        const Text(
-          'Ohne das Passwort ist die Datei wertlos, und niemand kann es dir '
-          'wieder sagen. Heb beides getrennt voneinander auf.',
+        Text(
+          tr(
+            'Ohne das Passwort ist die Datei wertlos, und niemand kann es dir '
+            'wieder sagen. Heb beides getrennt voneinander auf.',
+          ),
           style: TextStyle(color: Farben.leise),
         ),
         const SizedBox(height: 24),
-        const Text(
-          '2. Speichere die Datei. Am besten nicht nur auf diesem Gerät.',
+        Text(
+          tr('2. Speichere die Datei. Am besten nicht nur auf diesem Gerät.'),
           style: TextStyle(fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 12),
         if (_fertig) ...[
           const Icon(Icons.check_circle, color: Farben.minze, size: 40),
           const SizedBox(height: 8),
-          const Text('Gespeichert. Diese Sicherung gilt ab jetzt.',
+          Text(tr('Gespeichert. Diese Sicherung gilt ab jetzt.'),
               textAlign: TextAlign.center),
           const SizedBox(height: 16),
           OutlinedButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Ich habe das Passwort notiert'),
+            child: Text(tr('Ich habe das Passwort notiert')),
           ),
         ] else
           FilledButton(
             onPressed: _laeuft ? null : _speichern,
-            child: Text(_laeuft ? 'Einen Moment …' : 'Datei speichern'),
+            child: Text(_laeuft ? tr('Einen Moment …') : tr('Datei speichern')),
           ),
       ];
 }
@@ -199,7 +210,9 @@ class _WiederherstellenSeiteState extends State<WiederherstellenSeite> {
       _fehler = fehler.text;
     } catch (fehler) {
       debugPrint('Wiederherstellen: ${fehler.runtimeType}');
-      _fehler = 'Das Konto konnte nicht geholt werden. Versuch es noch einmal.';
+      _fehler = tr(
+        'Das Konto konnte nicht geholt werden. Versuch es noch einmal.',
+      );
     }
     if (mounted) setState(() => _laeuft = false);
   }
@@ -216,7 +229,7 @@ class _WiederherstellenSeiteState extends State<WiederherstellenSeite> {
   Widget build(BuildContext context) {
     final fehler = _fehler;
     return Scaffold(
-      appBar: AppBar(title: const Text('Konto zurückholen')),
+      appBar: AppBar(title: Text(tr('Konto zurückholen'))),
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -226,15 +239,19 @@ class _WiederherstellenSeiteState extends State<WiederherstellenSeite> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text(
-                    'Wähle deine neueste Sicherung und gib das Passwort dazu '
-                    'ein. Dein altes Gerät wird dabei abgemeldet.',
+                  Text(
+                    tr(
+                      'Wähle deine neueste Sicherung und gib das Passwort dazu '
+                      'ein. Dein altes Gerät wird dabei abgemeldet.',
+                    ),
                   ),
                   const SizedBox(height: 20),
                   OutlinedButton.icon(
                     onPressed: _laeuft ? null : () => _tun(_waehlen),
                     icon: Icon(_datei == null ? Icons.folder_open : Icons.check),
-                    label: Text(_datei == null ? 'Datei auswählen' : 'Datei ausgewählt'),
+                    label: Text(_datei == null ? tr('Datei auswählen') : tr(
+                      'Datei ausgewählt',
+                    )),
                   ),
                   const SizedBox(height: 16),
                   TextField(
@@ -243,9 +260,11 @@ class _WiederherstellenSeiteState extends State<WiederherstellenSeite> {
                     enableSuggestions: false,
                     textCapitalization: TextCapitalization.characters,
                     maxLines: 2,
-                    decoration: const InputDecoration(
-                      labelText: 'Passwort der Sicherung',
-                      helperText: 'Kleinbuchstaben und fehlende Striche sind egal.',
+                    decoration: InputDecoration(
+                      labelText: tr('Passwort der Sicherung'),
+                      helperText: tr(
+                        'Kleinbuchstaben und fehlende Striche sind egal.',
+                      ),
                       helperMaxLines: 3,
                     ),
                   ),
@@ -256,7 +275,9 @@ class _WiederherstellenSeiteState extends State<WiederherstellenSeite> {
                   const SizedBox(height: 20),
                   FilledButton(
                     onPressed: _laeuft || _datei == null ? null : () => _tun(_holen),
-                    child: Text(_laeuft ? 'Einen Moment …' : 'Konto zurückholen'),
+                    child: Text(_laeuft ? tr('Einen Moment …') : tr(
+                      'Konto zurückholen',
+                    )),
                   ),
                 ],
               ),

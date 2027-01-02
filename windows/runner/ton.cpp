@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <cstdlib>
 
+#include "utils.h"
+
 namespace {
 
 constexpr DWORD kRate = 48000;
@@ -35,8 +37,10 @@ Ton::Ton(flutter::BinaryMessenger* bote) {
         antwort->Success();
       } else {
         antwort->Error("mikrofon",
-                       "Kein Mikrofon gefunden, oder Windows erlaubt es nicht "
-                       "(Einstellungen, Datenschutz, Mikrofon).");
+                       Tr("Kein Mikrofon gefunden, oder Windows erlaubt es "
+                          "nicht (Einstellungen, Datenschutz, Mikrofon).",
+                          "No microphone found, or Windows doesn't allow it "
+                          "(Settings, Privacy, Microphone)."));
       }
     } else if (was == "stand") {
       if (!mikrofon_) {
@@ -70,7 +74,8 @@ Ton::Ton(flutter::BinaryMessenger* bote) {
       if (ton && Abspielen(*ton)) {
         antwort->Success();
       } else {
-        antwort->Error("lautsprecher", "Kein Lautsprecher gefunden.");
+        antwort->Error("lautsprecher", Tr("Kein Lautsprecher gefunden.",
+                                          "No speaker found."));
       }
     } else if (was == "stelle") {
       MMTIME zeit = {};

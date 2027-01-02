@@ -11,6 +11,8 @@
 #include <string>
 #include <utility>
 
+#include "utils.h"
+
 using Microsoft::WRL::ComPtr;
 
 namespace {
@@ -79,9 +81,11 @@ Anruf::Anruf(flutter::BinaryMessenger* bote, HWND haupt) : haupt_(haupt) {
     } else if (was == "starten") {
       if (!Starten()) {
         antwort->Error("ton",
-                       "Kein Mikrofon oder Lautsprecher gefunden, oder Windows "
-                       "erlaubt es nicht (Einstellungen, Datenschutz, "
-                       "Mikrofon).");
+                       Tr("Kein Mikrofon oder Lautsprecher gefunden, oder "
+                          "Windows erlaubt es nicht (Einstellungen, "
+                          "Datenschutz, Mikrofon).",
+                          "No microphone or speaker found, or Windows doesn't "
+                          "allow it (Settings, Privacy, Microphone)."));
         return;
       }
     } else if (was == "spielen" && bytes) {

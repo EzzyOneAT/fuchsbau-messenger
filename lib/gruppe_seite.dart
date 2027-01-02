@@ -5,6 +5,7 @@ import 'farben.dart';
 import 'gruppe.dart';
 import 'modelle.dart';
 import 'profil_blatt.dart';
+import 'sprache.dart';
 import 'verbindung.dart';
 
 void _meldung(BuildContext context, String text) =>
@@ -20,12 +21,14 @@ class GruppeSeite extends StatelessWidget {
   Future<void> _verlassen(BuildContext context, Gruppe g, bool chef) async {
     final ja = await nachfragen(
       context,
-      chef ? '„${g.name}“ auflösen?' : '„${g.name}“ verlassen?',
+      chef ? tr('„{1}“ auflösen?', [g.name]) : tr('„{1}“ verlassen?', [g.name]),
       chef
-          ? 'Die Gruppe verschwindet dann bei allen, samt Chat.'
-          : 'Der Chat wird auf diesem Gerät gelöscht. Zurück kommst du nur '
-              'mit einer neuen Einladung.',
-      chef ? 'Auflösen' : 'Verlassen',
+          ? tr('Die Gruppe verschwindet dann bei allen, samt Chat.')
+          : tr(
+            'Der Chat wird auf diesem Gerät gelöscht. Zurück kommst du nur '
+            'mit einer neuen Einladung.',
+          ),
+      chef ? tr('Auflösen') : tr('Verlassen'),
     );
     if (!ja) return;
     final fehler = await verbindung.gruppeVerlassen(g.id);
@@ -37,9 +40,12 @@ class GruppeSeite extends StatelessWidget {
   Future<void> _entfernen(BuildContext context, Mitglied m, String name) async {
     final ja = await nachfragen(
       context,
-      '$name entfernen?',
-      'Alles, was ihr ab jetzt in der Gruppe schreibt, bekommt $name nicht mehr.',
-      'Entfernen',
+      tr('{1} entfernen?', [name]),
+      tr(
+        'Alles, was ihr ab jetzt in der Gruppe schreibt, bekommt {1} nicht mehr.',
+        [name],
+      ),
+      tr('Entfernen'),
     );
     if (!ja) return;
     final fehler = await verbindung.gruppeAendern(id, weg: {m.code});
@@ -48,7 +54,9 @@ class GruppeSeite extends StatelessWidget {
 
   void _anfragen(BuildContext context, String code) {
     final ok = verbindung.anfrageSenden(code);
-    _meldung(context, ok ? 'Anfrage gesendet' : 'Gerade keine Verbindung zum Server.');
+    _meldung(context, ok ? tr('Anfrage gesendet') : tr(
+      'Gerade keine Verbindung zum Server.',
+    ));
   }
 
   @override
@@ -60,7 +68,7 @@ class GruppeSeite extends StatelessWidget {
         if (g == null) {
           return Scaffold(
             appBar: AppBar(),
-            body: const Center(child: Text('Diese Gruppe gibt es nicht mehr.')),
+            body: Center(child: Text(tr('Diese Gruppe gibt es nicht mehr.'))),
           );
         }
         final chef = verbindung.binIch(g.chef);
@@ -78,7 +86,7 @@ class GruppeSeite extends StatelessWidget {
                     ),
                   ),
                   icon: const Icon(Icons.edit_outlined),
-                  tooltip: 'Bearbeiten',
+                  tooltip: tr('Bearbeiten'),
                 ),
             ],
           ),
@@ -86,13 +94,15 @@ class GruppeSeite extends StatelessWidget {
             child: ListView(
               children: [
                 for (final m in g.mitglieder) _zeile(context, g, m, chef),
-                const Padding(
+                Padding(
                   padding: EdgeInsets.all(16),
                   child: Text(
-                    'Jede Nachricht wird für jedes Mitglied einzeln '
-                    'verschlüsselt. Ein „~“ vor dem Namen heißt: nicht in '
-                    'deinen Kontakten. Den Namen hat dann der Chef der Gruppe '
-                    'eingetragen.',
+                    tr(
+                      'Jede Nachricht wird für jedes Mitglied einzeln '
+                      'verschlüsselt. Ein „~“ vor dem Namen heißt: nicht in '
+                      'deinen Kontakten. Den Namen hat dann der Chef der Gruppe '
+                      'eingetragen.',
+                    ),
                     style: TextStyle(color: Farben.leise),
                   ),
                 ),
@@ -101,7 +111,7 @@ class GruppeSeite extends StatelessWidget {
                   child: OutlinedButton.icon(
                     onPressed: () => _verlassen(context, g, chef),
                     icon: const Icon(Icons.logout),
-                    label: Text(chef ? 'Gruppe auflösen' : 'Gruppe verlassen'),
+                    label: Text(chef ? tr('Gruppe auflösen') : tr('Gruppe verlassen')),
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -117,10 +127,10 @@ class GruppeSeite extends StatelessWidget {
     final name = verbindung.nameIn(g, m.code);
     final ich = verbindung.binIch(m.code);
     final stand = switch (m.dabei) {
-      _ when m.code == g.chef => 'Chef der Gruppe',
-      Dabei.ja => 'dabei',
-      Dabei.eingeladen => 'eingeladen',
-      Dabei.weg => 'nicht dabei',
+      _ when m.code == g.chef => tr('Chef der Gruppe'),
+      Dabei.ja => tr('dabei'),
+      Dabei.eingeladen => tr('eingeladen'),
+      Dabei.weg => tr('nicht dabei'),
     };
     return ListTile(
       onTap: () => profilZeigen(context, verbindung, m.code, gruppe: g),
@@ -135,13 +145,13 @@ class GruppeSeite extends StatelessWidget {
             IconButton(
               onPressed: () => _anfragen(context, m.code),
               icon: const Icon(Icons.person_add_outlined),
-              tooltip: 'Kontaktanfrage senden',
+              tooltip: tr('Kontaktanfrage senden'),
             ),
           if (chef && !ich)
             IconButton(
               onPressed: () => _entfernen(context, m, name),
               icon: const Icon(Icons.close),
-              tooltip: 'Entfernen',
+              tooltip: tr('Entfernen'),
             ),
         ],
       ),
@@ -182,11 +192,11 @@ class _GruppeBearbeitenSeiteState extends State<GruppeBearbeitenSeite> {
     final dazu = _auswahl.where((k) => _gewaehlt.contains(k.code)).toList();
     final gruppe = widget.gruppe;
     final fehlt = name.isEmpty
-        ? 'Bitte gib der Gruppe einen Namen.'
+        ? tr('Bitte gib der Gruppe einen Namen.')
         : gruppe == null && dazu.isEmpty
-            ? 'Wähle mindestens einen Kontakt aus.'
+            ? tr('Wähle mindestens einen Kontakt aus.')
             : (gruppe?.mitglieder.length ?? 1) + dazu.length > Gruppe.maxMitglieder
-                ? 'Mehr als ${Gruppe.maxMitglieder} Mitglieder gehen nicht.'
+                ? tr('Mehr als {1} Mitglieder gehen nicht.', [Gruppe.maxMitglieder])
                 : null;
     if (fehlt != null) return _meldung(context, fehlt);
     setState(() => _laeuft = true);
@@ -203,7 +213,7 @@ class _GruppeBearbeitenSeiteState extends State<GruppeBearbeitenSeite> {
   Widget build(BuildContext context) {
     final neu = widget.gruppe == null;
     return Scaffold(
-      appBar: AppBar(title: Text(neu ? 'Neue Gruppe' : 'Gruppe bearbeiten')),
+      appBar: AppBar(title: Text(neu ? tr('Neue Gruppe') : tr('Gruppe bearbeiten'))),
       body: SafeArea(
         child: ListenableBuilder(
           listenable: widget.verbindung,
@@ -216,16 +226,22 @@ class _GruppeBearbeitenSeiteState extends State<GruppeBearbeitenSeite> {
                   controller: _nameFeld,
                   maxLength: Gruppe.maxName,
                   textCapitalization: TextCapitalization.sentences,
-                  decoration: const InputDecoration(labelText: 'Name der Gruppe'),
+                  decoration: InputDecoration(labelText: tr(
+                    'Name der Gruppe',
+                  )),
                 ),
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
                 child: Text(
                   _auswahl.isEmpty
-                      ? 'Es gibt gerade keinen weiteren Kontakt zum Einladen.'
-                      : 'Wen möchtest du einladen? Alle Mitglieder sehen '
-                          'gegenseitig ihre Namen und Codes.',
+                      ? tr(
+                        'Es gibt gerade keinen weiteren Kontakt zum Einladen.',
+                      )
+                      : tr(
+                        'Wen möchtest du einladen? Alle Mitglieder sehen '
+                        'gegenseitig ihre Namen und Codes.',
+                      ),
                   style: const TextStyle(color: Farben.leise),
                 ),
               ),
@@ -245,7 +261,7 @@ class _GruppeBearbeitenSeiteState extends State<GruppeBearbeitenSeite> {
                 padding: const EdgeInsets.all(16),
                 child: FilledButton(
                   onPressed: _laeuft ? null : _fertig,
-                  child: Text(neu ? 'Gruppe anlegen' : 'Speichern'),
+                  child: Text(neu ? tr('Gruppe anlegen') : tr('Speichern')),
                 ),
               ),
             ],

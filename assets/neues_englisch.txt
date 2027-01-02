@@ -1,0 +1,150 @@
+# 0.14.0
+New
+- The app now speaks English. By default it uses the language of your device. You can change that under Settings → Language.
+Fixed
+- Two linked devices: If the PC was off for a while, the messages were in the wrong order afterwards. First came all of yours, then all of the others.
+- What you have already read or viewed on your phone is now also gone or marked as read on the PC. Before, pictures could show up there again.
+
+# 0.13.5
+New
+- Record videos right in the app: Camera → Record video. In Full HD and in a format that every device can play. About 2 minutes fit into one video.
+- The recording doesn't end up in your gallery. It only stays in memory until it is encrypted.
+- Available on phones with Android 11 or newer.
+
+# 0.13.0
+New
+- Send videos: paper clip → Video. Up to 200 MB, in full quality.
+- Before sending you can trim, shrink and watch a video.
+- Location, date, phone model and other hidden data disappear before sending.
+- A video is only loaded when you tap it. It deletes itself after viewing.
+- You both need this version for it.
+Fixed
+- Sometimes someone you had never written with showed up under “Recent”.
+
+# 0.12.6
+New
+- Whoever wrote last is now at the very top under “Recent”. Only your device sorts this, the server doesn't learn about it.
+- Two new color themes: Deep sea and Dovecote.
+- If there is a new version, the app also tells you in the background. This works from the next update on.
+
+# 0.12.5
+New
+- Links: You can now tap any link. The app first shows where it leads and then opens it in the browser. You can also copy it.
+- Colors: Settings → Colors. Choose between Fuchsbau, Axolotl, Arctic fox and Forest night.
+- Five new emojis: a party fox, two foxes and two axolotls.
+Safer
+- The whole code was checked again for security holes and back doors.
+- Even someone with a modified app can no longer overload the server.
+- Tags that websites use to track you disappear from links before sending.
+
+# 0.12.2
+New
+- Font size: Settings → Font size, with a preview. It applies to the whole app on this device.
+- Privacy: The settings, and the page before you create an account, tell you what the server stores and what it doesn't.
+Fixed
+- A spelling mistake in empty chats.
+
+# 0.12.1
+New
+- Videos from Facebook and Instagram reels now also play in the app, without an account there. Private videos don't work.
+Fixed
+- The app no longer shows up twice in the overview of open apps.
+Safer
+- Links from Facebook and Instagram no longer reveal who shared them.
+- The server can no longer be blocked with thousands of silent connections.
+
+# 0.12.0
+New
+- Calls: Open a chat and tap the phone at the top. This works on the phone and on the PC. If you have linked both, both ring.
+- Missed it? The chat will tell you, even if you were offline at the time.
+- Friends need this version too.
+Safer
+- Every call is end-to-end encrypted, with keys just for that one conversation. Every packet has the same size, even when no one is speaking. So not even the size reveals anything about your conversation.
+
+# 0.11.7
+New
+- Five new pigeons: with gold chains, with muscles, stressed, as a secret agent and as a carrier pigeon. Plus two clinking beer mugs, a shotgun and two rifles. Friends with an older version see a word instead.
+Better
+- Videos (Android): Without internet, for example in airplane mode, the app tells you so instead of showing the loading circle forever.
+
+# 0.11.6
+Better
+- Videos from TikTok and YouTube (Android) get stuck less often: Tapping twice quickly used to start two players at once. If a video doesn't load, the app tells you. There is now a close button at the top left.
+- The banana now actually looks like a banana.
+
+# 0.11.5
+New
+- Your account on two devices: Phone and PC show the same chats, and you write wherever you like. Install the app on the PC, tap “Link with my phone” there, and on the phone open Settings, “Second device”.
+- Send Excel files (.xlsx). The app checks them just like PDF and Word.
+- Friends need this version too for both.
+Safer
+- Pictures no longer have room for hidden data, not even in the color profile.
+
+# 0.11.4
+New
+- Reply to a specific message: Swipe it to the right, or press and hold it (right-click on the PC) and tap the arrow at the top. Your reply then shows what it refers to.
+- Send PDF and Word files: Tap the paper clip. You will now find pictures there too.
+Safer
+- The app checks every document before sending and again before saving. It doesn't let scripts, macros, hidden files or secret connections to the internet through.
+- Friends need this version too to see documents and replies.
+
+# 0.11.3
+New
+- Your own stickers: There is a new tab in the emoji picker. There you can turn any picture into a sticker, ideally with a transparent background. Tap to send it, press and hold to delete it. Friends need this version too.
+- New emojis: stoned, joint and hemp leaf.
+
+# 0.11.2
+Safer
+- Signal's encryption library is up to date. It closes a small security hole, mainly for Windows.
+
+# 0.11.1
+New
+- Tap the name at the top of a chat: The profile opens, with a large picture. In groups this also works with the name above a message and in the member list.
+- Six new emojis that look completely the wrong way, including a fox and an axolotl.
+
+# 0.11.0
+New
+- Change the delete timer afterwards: Press and hold your message in the chat (right-click on the PC), select more if you like and tap the clock at the top. This only works with friends who already have this version.
+- Swipe left on the main page and you are in the settings. Swipe right to go back.
+- Eight new axolotl emojis, and the staring emoji looks even more shocked.
+
+# 0.10.10
+New
+- Emojis: The smiling icon next to the text opens the picker. There are 39 of our own from the Fuchsbau, from the cool fox to the silly pigeon, plus the usual emojis.
+- If you send up to three emojis only, they appear large.
+
+# 0.10.9
+New
+- Status: online, away or do not disturb, plus your own text. You can set it in the settings. Your contacts see it next to your name, the server doesn't.
+- With “do not disturb” the app doesn't notify you about new messages.
+- The source code is public. You will find the link in the settings.
+
+# 0.10.8
+New
+- Take a photo: The camera icon in the chat takes a photo and sends it. It doesn't end up in your gallery.
+- If a group gets a new name, the chat shows that for 24 hours. The group owner can change it: tap the i at the top of the chat, then the pencil.
+
+Fixed
+- Changing names: If it doesn't work, the app now tells you why. Before, simply nothing happened.
+
+# 0.10.7
+New
+- Change your name: tap your name at the top of the settings. The chat then shows your previous name for 24 hours.
+- Back up your account: With an encrypted file you can bring your account to a new device.
+- Block contacts and unblock them again (at the top right of the chat, or press and hold a contact).
+- TikTok videos play in the app. The share tag in the link is removed before sending.
+
+# 0.10.6
+New
+- Profile pictures: tap your name at the top of the settings. Only your contacts see it, the server doesn't.
+- This list: After every update you see once what has changed.
+- After an update Fuchsbau notifies you so that you can open it again right away.
+
+Fixed
+- If your phone prevents an update, the app now tells you and explains what helps.
+- The app now reads QR codes without Google services.
+
+# 0.10.5
+New
+- App lock with face, fingerprint or PIN
+- In the last minute, messages count down the seconds.

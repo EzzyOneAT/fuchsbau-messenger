@@ -38,6 +38,7 @@ object Melder {
     fun motor(context: Context): FlutterEngine {
         FlutterEngineCache.getInstance().get(MOTOR)?.let { return it }
         val app = context.applicationContext
+        Sprache.laden(app)
         val motor = FlutterEngine(app)
         MethodChannel(motor.dartExecutor.binaryMessenger, "fuchsbau/melder")
             .setMethodCallHandler { aufruf, antwort ->
@@ -68,6 +69,7 @@ object Melder {
                     else -> antwort.notImplemented()
                 }
             }
+        Sprache.anmelden(app, motor.dartExecutor.binaryMessenger)
         Bildwahl.anmelden(motor.dartExecutor.binaryMessenger)
         Dateiwahl.anmelden(motor.dartExecutor.binaryMessenger)
         Ton.anmelden(app, motor.dartExecutor.binaryMessenger)
@@ -119,7 +121,7 @@ object Melder {
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED
 
-    private fun starten(context: Context): Boolean {
+    fun starten(context: Context): Boolean {
         if (!erlaubt(context)) return false
         val dienst = Intent(context, VerbindungsDienst::class.java)
         try {
@@ -202,17 +204,17 @@ object Melder {
                 listOf(
                     NotificationChannel(
                         KANAL_DIENST,
-                        "Im Hintergrund verbunden",
+                        tr("Im Hintergrund verbunden", "Connected in the background"),
                         NotificationManager.IMPORTANCE_MIN,
                     ).apply { setShowBadge(false) },
                     NotificationChannel(
                         KANAL_NEU,
-                        "Neue Nachrichten",
+                        tr("Neue Nachrichten", "New messages"),
                         NotificationManager.IMPORTANCE_HIGH,
                     ),
                     NotificationChannel(
                         KANAL_ANRUF,
-                        "Anrufe",
+                        tr("Anrufe", "Calls"),
                         NotificationManager.IMPORTANCE_HIGH,
                     ).apply { setSound(null, null) }, // Es klingelt schon Anruf.kt.
                 ),
@@ -228,8 +230,15 @@ object Melder {
             .setContentIntent(oeffnen)
     }
 
-    fun aktualisiert(context: Context) =
-        melden(context, UPDATE, "Fuchsbau wurde aktualisiert", "Antippen zum Öffnen")
+    fun aktualisiert(context: Context) {
+        Sprache.laden(context)
+        melden(
+            context,
+            UPDATE,
+            tr("Fuchsbau wurde aktualisiert", "Fuchsbau was updated"),
+            tr("Antippen zum Öffnen", "Tap to open"),
+        )
+    }
 
     fun geoeffnet(context: Context) = verwalter(context).cancel(UPDATE)
 

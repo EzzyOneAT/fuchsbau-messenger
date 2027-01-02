@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'gruppe.dart';
+import 'sprache.dart';
 import 'verteiler.dart';
 
 /// Ist jemand ansprechbar, solange er online ist?
@@ -10,8 +11,9 @@ enum Lage {
   abwesend('abwesend'),
   nichtStoeren('nicht stören');
 
-  const Lage(this.wort);
-  final String wort;
+  const Lage(this._wort);
+  final String _wort;
+  String get wort => tr(_wort);
 }
 
 /// Was jemand über sich eingestellt hat.
@@ -24,7 +26,7 @@ class Status {
 
   /// So steht es neben dem Namen.
   String zeile({required bool online}) =>
-      [online ? lage.wort : 'offline', if (text.isNotEmpty) text].join(' · ');
+      [online ? lage.wort : tr('offline'), if (text.isNotEmpty) text].join(' · ');
 }
 
 /// Verteilt meinen Status an die Kontakte und merkt sich ihren.

@@ -2,12 +2,14 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'quelle.dart';
+import 'sprache.dart';
 
 /// Das Video kann nicht verschickt oder angezeigt werden. Den Text kann man
 /// direkt anzeigen.
 class FilmFehler implements Exception {
-  final String text;
-  const FilmFehler(this.text);
+  final String _text;
+  const FilmFehler(this._text);
+  String get text => tr(_text);
   @override
   String toString() => 'FilmFehler: $text';
 }

@@ -7,6 +7,7 @@ import 'koppelung.dart';
 import 'leitung.dart';
 import 'qr_bild.dart';
 import 'server_felder.dart';
+import 'sprache.dart';
 
 /// Macht aus einem Gerät ohne Konto das zweite Gerät zu einem Konto.
 class KoppelnSeite extends StatefulWidget {
@@ -71,7 +72,7 @@ class _KoppelnSeiteState extends State<KoppelnSeite> {
       _fehler = fehler.text;
     } catch (fehler) {
       debugPrint('Koppeln: ${fehler.runtimeType}');
-      _fehler = 'Das hat nicht geklappt. Versuch es bitte noch einmal.';
+      _fehler = tr('Das hat nicht geklappt. Versuch es bitte noch einmal.');
     }
     if (!mounted) return;
     setState(() {
@@ -84,7 +85,7 @@ class _KoppelnSeiteState extends State<KoppelnSeite> {
   Widget build(BuildContext context) {
     final koppler = _koppler;
     return Scaffold(
-      appBar: AppBar(title: const Text('Mit meinem Handy koppeln')),
+      appBar: AppBar(title: Text(tr('Mit meinem Handy koppeln'))),
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -104,10 +105,12 @@ class _KoppelnSeiteState extends State<KoppelnSeite> {
   }
 
   List<Widget> _server() => [
-        const Text(
-          'So benutzt du dein Konto auf zwei Geräten gleichzeitig. Öffne an '
-          'deinem ersten Gerät: Einstellungen, „Zweites Gerät“. Dort stehen '
-          'auch die Server-Adresse und der Server-Code.',
+        Text(
+          tr(
+            'So benutzt du dein Konto auf zwei Geräten gleichzeitig. Öffne an '
+            'deinem ersten Gerät: Einstellungen, „Zweites Gerät“. Dort stehen '
+            'auch die Server-Adresse und der Server-Code.',
+          ),
         ),
         const SizedBox(height: 20),
         ServerFelder(adresse: _adresse, code: _code, onFertig: _anfangen),
@@ -118,13 +121,15 @@ class _KoppelnSeiteState extends State<KoppelnSeite> {
         const SizedBox(height: 20),
         FilledButton(
           onPressed: _laeuft ? null : _anfangen,
-          child: Text(_laeuft ? 'Einen Moment …' : 'Weiter'),
+          child: Text(_laeuft ? tr('Einen Moment …') : tr('Weiter')),
         ),
       ];
 
   List<Widget> _zeigen(String passwort) => [
-        const Text(
-          'Scanne diesen Code mit deinem ersten Gerät, oder tippe ihn dort ab.',
+        Text(
+          tr(
+            'Scanne diesen Code mit deinem ersten Gerät, oder tippe ihn dort ab.',
+          ),
           textAlign: TextAlign.center,
         ),
         const SizedBox(height: 20),
@@ -136,8 +141,10 @@ class _KoppelnSeiteState extends State<KoppelnSeite> {
           style: const TextStyle(fontSize: 20, height: 1.5),
         ),
         const SizedBox(height: 12),
-        const Text(
-          'Zeig ihn niemandem, und schick ihn nicht weiter. Er gilt 5 Minuten.',
+        Text(
+          tr(
+            'Zeig ihn niemandem, und schick ihn nicht weiter. Er gilt 5 Minuten.',
+          ),
           textAlign: TextAlign.center,
           style: TextStyle(color: Farben.leise),
         ),

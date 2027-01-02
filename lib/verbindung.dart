@@ -25,6 +25,7 @@ import 'nachricht.dart';
 import 'postfach.dart';
 import 'schrift.dart';
 import 'sicherung.dart';
+import 'sprache.dart';
 import 'status.dart';
 import 'stickersammlung.dart';
 import 'uebertragung.dart';
@@ -50,6 +51,7 @@ class Verbindung extends ChangeNotifier {
   static const _neuesGesehen = 'einstellung/neues_gesehen';
   static const _schrift = 'einstellung/schrift';
   static const _design = 'einstellung/design';
+  static const _sprache = 'einstellung/sprache';
   static const _updateGesehen = 'einstellung/update_gesehen';
 
   Konto? _konto;
@@ -457,7 +459,7 @@ class Verbindung extends ChangeNotifier {
         case 'geraet_weg':
           anderesDa = false;
           await postfach.gekoppeltSetzen(null);
-          _meldungen.add('Dein zweites Gerät ist abgemeldet.');
+          _meldungen.add(tr('Dein zweites Gerät ist abgemeldet.'));
         case 'fehler':
           if (paket['art'] == 'konto') {
             if (krypto.istZweites) return await _abgemeldet(krypto);
@@ -465,7 +467,7 @@ class Verbindung extends ChangeNotifier {
             angehalten = true;
           }
           _antworten.remove(paket['art'])?.complete(paket);
-          _meldungen.add(paket['text'] as String);
+          _meldungen.add(tr(paket['text'] as String));
       }
       notifyListeners();
     } catch (fehler) {
@@ -485,7 +487,9 @@ class Verbindung extends ChangeNotifier {
   /// Nur melden, wenn wirklich niemand die Nachricht bekommen hat.
   Future<void> _abgelehnt(Postfach postfach, String id, Object? grund) async {
     final n = await postfach.rueckmeldung(id, Stand.abgelehnt);
-    if (n?.stand == Stand.abgelehnt) _meldungen.add('Nicht gesendet: $grund');
+    if (n?.stand == Stand.abgelehnt) {
+      _meldungen.add(tr('Nicht gesendet: {1}', [tr(grund as String? ?? '')]));
+    }
   }
 
   Future<void> _listeUebernehmen(
@@ -626,8 +630,10 @@ class Verbindung extends ChangeNotifier {
         case Eingang.abgelaufen:
           postfach.hinweis(
             chat,
-            'Eine Nachricht war schon abgelaufen. '
-            'Stimmt die Uhrzeit auf beiden Geräten?',
+            tr(
+              'Eine Nachricht war schon abgelaufen. '
+              'Stimmt die Uhrzeit auf beiden Geräten?',
+            ),
           );
         case Eingang.gruppe:
           await pflege.abgleichen();
@@ -653,8 +659,13 @@ class Verbindung extends ChangeNotifier {
               : postfach.profilbilder;
           unawaited(_still(von, (postfach) =>
               postfach.stillSchicken(von, von, was.bestaetigung(von))));
+        case Eingang.schonDa:
+          // Der Server muss sie nicht länger aufheben.
+          for (final (von, id) in postfach.unnoetig) {
+            _senden({'typ': 'datei_fertig', 'von': von, 'id': id});
+          }
+          postfach.unnoetig.clear();
         case Eingang.lesebestaetigung ||
-              Eingang.schonDa ||
               Eingang.unerlaubt ||
               Eingang.sonstiges:
           break;
@@ -662,7 +673,9 @@ class Verbindung extends ChangeNotifier {
     } on SchonVerarbeitet {
       // Kam schon einmal an, nur unsere Bestätigung ging verloren.
     } on FormatException {
-      postfach.hinweis(ort, 'Eine Nachricht war ungültig und wurde verworfen.');
+      postfach.hinweis(ort, tr(
+        'Eine Nachricht war ungültig und wurde verworfen.',
+      ));
     } on KryptoFehler catch (fehler) {
       postfach.hinweis(ort, fehler.text);
       // Haben wir gar keine Sitzung (mehr), beginnen wir eine neue. Nicht
@@ -817,6 +830,10 @@ class Verbindung extends ChangeNotifier {
   Farbschema get design =>
       Farbschema.values.asNameMap()[_lesen(_design)] ?? Farbschema.fuchsbau;
   Future<void> designSetzen(Farbschema wert) => _schreiben(_design, wert.name);
+
+  Sprache get sprache =>
+      Sprache.values.asNameMap()[_lesen(_sprache)] ?? Sprache.automatisch;
+  Future<void> spracheSetzen(Sprache wert) => _schreiben(_sprache, wert.name);
 
   /// Bis zu welcher Version kennt der Nutzer die Neuigkeiten?
   String? get neuesGesehen => _lesen(_neuesGesehen);
@@ -1036,15 +1053,17 @@ class Verbindung extends ChangeNotifier {
     String antwort,
   ) async {
     if (!verbunden || !_senden(paket)) {
-      _meldungen.add('Gerade keine Verbindung zum Server.');
+      _meldungen.add(tr('Gerade keine Verbindung zum Server.'));
       return null;
     }
     _antworten.remove(antwort)?.complete(null);
     final wartet = _antworten[antwort] = Completer<Map<String, dynamic>?>();
     final da = await wartet.future.timeout(geduld, onTimeout: () => null);
     if (da == null) {
-      _meldungen.add('Der Server hat darauf nicht geantwortet. Vielleicht läuft '
-          'dort noch eine ältere Version.');
+      _meldungen.add(tr(
+        'Der Server hat darauf nicht geantwortet. Vielleicht läuft '
+        'dort noch eine ältere Version.',
+      ));
     }
     return da?['typ'] == 'fehler' ? null : da; // den Grund nennt er selbst
   }
@@ -1208,8 +1227,11 @@ class Verbindung extends ChangeNotifier {
     if (kurzlinkVon(text) == null) return text;
     final sauber = await aufloesen(text);
     if (kurzlinkVon(sauber) case final dienst?) {
-      _meldungen.add('$dienst hat nicht geantwortet. Der Link wurde so '
-          'verschickt, wie er war.');
+      _meldungen.add(tr(
+        '{1} hat nicht geantwortet. Der Link wurde so '
+        'verschickt, wie er war.',
+        [dienst],
+      ));
     }
     return sauber;
   }
@@ -1260,7 +1282,7 @@ class Verbindung extends ChangeNotifier {
   ) =>
       _einreihen(() async {
         final postfach = _postfach;
-        if (postfach == null) return 'Es gibt kein Konto.';
+        if (postfach == null) return tr('Es gibt kein Konto.');
         try {
           final gruppe = postfach.gruppen[chat];
           final an = <String>[];
@@ -1275,13 +1297,15 @@ class Verbindung extends ChangeNotifier {
               fehlt.add(nameIn(gruppe, code));
             }
           }
-          if (an.isEmpty) return 'Gerade ist niemand da, der das lesen könnte.';
+          if (an.isEmpty) {
+            return tr('Gerade ist niemand da, der das lesen könnte.');
+          }
           if (postfach.zuZweit && anderesDa) {
             await _moeglichst(postfach.krypto.anderesGeraet, postfach.krypto);
           }
           _abschicken(await schreiben(postfach, an));
           if (fehlt.isNotEmpty) {
-            _meldungen.add('Nicht gesendet an: ${fehlt.join(', ')}');
+            _meldungen.add(tr('Nicht gesendet an: {1}', [fehlt.join(', ')]));
           }
           notifyListeners();
           return null;
@@ -1289,7 +1313,7 @@ class Verbindung extends ChangeNotifier {
           return fehler.text;
         } catch (fehler) {
           debugPrint('Senden: ${fehler.runtimeType}');
-          return 'Senden fehlgeschlagen.';
+          return tr('Senden fehlgeschlagen.');
         }
       });
 
@@ -1384,7 +1408,7 @@ class Verbindung extends ChangeNotifier {
 
   Future<void> anrufen(String code) async {
     if (verbunden) return anrufe.anrufen(code);
-    _meldungen.add('Gerade keine Verbindung zum Server.');
+    _meldungen.add(tr('Gerade keine Verbindung zum Server.'));
   }
 
   /// Eine zweite Verbindung nur für den Ton. Der Server lässt sie mit einer
@@ -1428,8 +1452,9 @@ class Verbindung extends ChangeNotifier {
   /// Ein „~“ davor heißt: nicht in meinen Kontakten. Den Namen hat dann nur
   /// der Chef der Gruppe genannt. So kann sich niemand als Freund ausgeben.
   String nameIn(Gruppe? g, String code) {
-    if (binIch(code)) return 'Du';
-    return kontakt(code)?.name ?? '~${g?.mitglied(code)?.name ?? 'Ehemals dabei'}';
+    if (binIch(code)) return tr('Du');
+    final dort = g?.mitglied(code)?.name ?? tr('Ehemals dabei');
+    return kontakt(code)?.name ?? '~$dort';
   }
 
   Future<String?> gruppeAnlegen(String name, List<Kontakt> mitglieder) =>
@@ -1457,7 +1482,9 @@ class Verbindung extends ChangeNotifier {
   /// Gibt null zurück, wenn es geklappt hat, sonst einen Fehlertext.
   Future<String?> _gruppeTun(Future<void> Function(Gruppenpflege pflege) tun) async {
     final pflege = _pflege;
-    if (pflege == null || !verbunden) return 'Gerade keine Verbindung zum Server.';
+    if (pflege == null || !verbunden) {
+      return tr('Gerade keine Verbindung zum Server.');
+    }
     await tun(pflege);
     notifyListeners();
     return null;

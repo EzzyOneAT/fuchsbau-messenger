@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'bausteine.dart';
 import 'farben.dart';
 import 'gruppe.dart';
+import 'sprache.dart';
 import 'verbindung.dart';
 
 /// Klappt von unten auf: das Profilbild in groß, Name, Status und Code.
@@ -26,7 +27,7 @@ Future<void> profilZeigen(
   final ok = verbindung.anfrageSenden(code);
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(
     content:
-        Text(ok ? 'Anfrage gesendet' : 'Gerade keine Verbindung zum Server.'),
+        Text(ok ? tr('Anfrage gesendet') : tr('Gerade keine Verbindung zum Server.')),
   ));
 }
 
@@ -42,10 +43,10 @@ class _Profil extends StatelessWidget {
     final kontakt = verbindung.kontakt(code);
     final status = verbindung.statusVon(code);
     final (text, farbe) = switch (kontakt) {
-      _ when verbindung.binIch(code) => ('Das bist du', Farben.leise),
-      null => ('Nicht in deinen Kontakten', Farben.leise),
+      _ when verbindung.binIch(code) => (tr('Das bist du'), Farben.leise),
+      null => (tr('Nicht in deinen Kontakten'), Farben.leise),
       _ when !kontakt.geprueft => (
-          'Schlüssel passt nicht zum Code!',
+          tr('Schlüssel passt nicht zum Code!'),
           Farben.warnung,
         ),
       _ => (
@@ -88,7 +89,7 @@ class _Profil extends StatelessWidget {
                 FilledButton.icon(
                   onPressed: () => Navigator.pop(context, true),
                   icon: const Icon(Icons.person_add_outlined),
-                  label: const Text('Kontaktanfrage senden'),
+                  label: Text(tr('Kontaktanfrage senden')),
                 ),
               ],
             ],

@@ -4,12 +4,18 @@ import 'dart:typed_data';
 
 import 'office_pruefen.dart';
 import 'pdf_pruefen.dart';
+import 'sprache.dart';
 
 /// Das Dokument wird nicht verschickt oder nicht herausgegeben. Den Text kann
 /// man direkt anzeigen.
 class DokumentFehler implements Exception {
-  final String text;
-  const DokumentFehler(this.text);
+  final String _text;
+  final List<String> _werte;
+  const DokumentFehler(this._text, [this._werte = const []]);
+
+  /// Geprüft wird in einem eigenen Isolate, und das kennt die Sprache nicht.
+  /// Darum wird erst hier übersetzt.
+  String get text => tr(_text, [for (final w in _werte) tr(w)]);
 
   static const beschaedigt = DokumentFehler(
     'Das Dokument ist beschädigt oder ungewöhnlich aufgebaut und lässt sich '
@@ -17,7 +23,8 @@ class DokumentFehler implements Exception {
   );
 
   static DokumentFehler enthaelt(String was) => DokumentFehler(
-        'Aus Sicherheitsgründen gesperrt: Das Dokument enthält $was.',
+        'Aus Sicherheitsgründen gesperrt: Das Dokument enthält {1}.',
+        [was],
       );
 
   @override

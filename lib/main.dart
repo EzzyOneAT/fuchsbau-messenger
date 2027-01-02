@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'farben.dart';
 import 'filmgeraet.dart';
+import 'geraetesprache.dart';
 import 'kontakte_seite.dart';
 import 'koppelung.dart';
 import 'krypto/krypto.dart';
@@ -15,6 +16,7 @@ import 'schrift.dart';
 import 'sicherung.dart';
 import 'speicher.dart';
 import 'sperre.dart';
+import 'sprache.dart';
 import 'start_seite.dart';
 import 'status.dart';
 import 'verbindung.dart';
@@ -22,6 +24,7 @@ import 'verbindung.dart';
 void main() {
   // Muss vor allen Plugins (z. B. dem sicheren Speicher) aufgerufen werden.
   final bindung = WidgetsFlutterBinding.ensureInitialized();
+  spracheAnwenden(Sprache.automatisch);
   final sperre = Sperre();
   // Vor runApp: So erfährt die Sperre alles als Erste.
   bindung.addObserver(sperre);
@@ -136,7 +139,11 @@ class _WeicheState extends State<Weiche> with WidgetsBindingObserver {
             _verbindung.meinStatus.lage != Lage.nichtStoeren,
       );
 
+  @override
+  void didChangeLocales(List<Locale>? _) => _aussehen();
+
   void _aussehen() {
+    spracheAnwenden(_verbindung.sprache);
     widget.schrift.value = _verbindung.schrift;
     if (farbenWechseln(_verbindung.design)) widget.farben.value = Farben.schema;
   }
@@ -279,16 +286,18 @@ class _WeicheState extends State<Weiche> with WidgetsBindingObserver {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text(
-                'Deine gespeicherten Schlüssel sind beschädigt oder wurden '
-                'verändert. Starte die App noch einmal. Hilft das nicht, '
-                'brauchst du ein neues Konto.',
+              Text(
+                tr(
+                  'Deine gespeicherten Schlüssel sind beschädigt oder wurden '
+                  'verändert. Starte die App noch einmal. Hilft das nicht, '
+                  'brauchst du ein neues Konto.',
+                ),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 16),
               OutlinedButton(
                 onPressed: _abmelden,
-                child: const Text('Alles löschen und neu anfangen'),
+                child: Text(tr('Alles löschen und neu anfangen')),
               ),
             ],
           ),

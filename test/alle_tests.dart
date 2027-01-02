@@ -16,6 +16,7 @@ import 'loeschen_test.dart' as loeschen;
 import 'profilbilder_test.dart' as profil;
 import 'sicherung_test.dart' as sicherung;
 import 'smileys_test.dart' as smileys;
+import 'sprache_test.dart' as sprache;
 import 'status_test.dart' as status;
 import 'sticker_test.dart' as sticker;
 import 'update_test.dart' as update;
@@ -29,6 +30,7 @@ void main() {
     group('Automatisch löschen', loeschen.main);
     group('Gruppen', gruppen.main);
     group('Profilbilder', profil.main);
+    group('Sprache', sprache.main);
     group('Status', status.main);
     group('Smileys', smileys.main);
     group('Sticker', sticker.main);

@@ -42,6 +42,11 @@ Future<void> main(List<String> was) async {
         'hat.\n     In die erste Zeile gehört die neue Version, höher als '
         '$versionsName. Beispiel:  # 1.0.0');
   }
+  final englisch =
+      neuesLesen(File('assets/neues_englisch.txt').readAsStringSync()).first;
+  if (englisch.version != name || englisch.text.isEmpty) {
+    abbrechen('In assets\\neues_englisch.txt fehlt ganz oben noch $name.');
+  }
   stdout.writeln('\nNeue Version: $name\n\n$neues');
 
   // Erst wenn alles geklappt hat, gilt die neue Nummer.
@@ -53,7 +58,7 @@ Future<void> main(List<String> was) async {
   try {
     await bauen(['apk', '--release', '--target-platform', 'android-arm64,android-x64']);
     await bauen(['windows', '--release']);
-    await bereitlegen(nummer, name, neues);
+    await bereitlegen(nummer, name, neues, englisch.text);
   } on IOException catch (fehler) {
     alt.forEach((pfad, text) => File(pfad).writeAsStringSync(text));
     abbrechen('$fehler');
@@ -81,7 +86,7 @@ Future<void> unterschreiben(List<String> was) async {
   await LibSignal.init();
   final geheim = updateSchluesselLaden();
   if (was.isEmpty) return;
-  final [nummer, name, neues] = was;
+  final [nummer, name, neues, englisch] = was;
   Future<UpdateDatei> angaben(String datei) async {
     final f = File('${updates.path}/$datei');
     final summe = await sha256.bind(f.openRead()).first;
@@ -91,7 +96,7 @@ Future<void> unterschreiben(List<String> was) async {
   final fertig = UpdateAngaben(int.parse(nummer), name, neues, {
     'android': await angaben('android-$nummer.apk'),
     'windows': await angaben('windows-$nummer.zip'),
-  }).unterschreiben(geheim);
+  }, neuesEnglisch: englisch).unterschreiben(geheim);
   File('${updates.path}/angaben.json').writeAsStringSync(jsonEncode(fertig));
 }
 
@@ -186,7 +191,12 @@ Future<void> ausfuehren(
   }
 }
 
-Future<void> bereitlegen(int nummer, String name, String neues) async {
+Future<void> bereitlegen(
+  int nummer,
+  String name,
+  String neues,
+  String englisch,
+) async {
   // Im ZIP steckt ein Ordner. So landet beim Entpacken nichts lose im
   // Download-Ordner.
   final ablage = Directory('build/veroeffentlichen');
@@ -211,7 +221,7 @@ Future<void> bereitlegen(int nummer, String name, String neues) async {
   );
 
   // Die Angaben zuletzt: Vorher bietet der Server die neue Version nicht an.
-  await _extra(['$nummer', name, neues]);
+  await _extra(['$nummer', name, neues, englisch]);
   for (final f in updates.listSync().whereType<File>()) {
     final behalten = [apk, zip].any((n) => n.uri.pathSegments.last == f.uri.pathSegments.last);
     if (!behalten && !f.path.endsWith('angaben.json')) f.deleteSync();

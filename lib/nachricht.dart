@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'dokument.dart';
+import 'englisch.dart';
 
 /// Wie weit eine eigene Nachricht gekommen ist.
 enum Stand {
@@ -307,7 +308,10 @@ class Nachricht {
 
   /// Hat sich hier wirklich jemand gemeldet? Die meisten Hinweise sind nur
   /// technisch, zum Beispiel „Eine Nachricht war ungültig“.
-  bool get vonJemandem => !istHinweis || text.startsWith(verpasst);
+  bool get vonJemandem =>
+      !istHinweis ||
+      text.startsWith(verpasst) ||
+      text.startsWith(englisch[verpasst]!);
 
   /// Die Nummer der Nachricht, auf die sie antwortet. Deren Text schicken wir
   /// nicht noch einmal mit, sonst würde er hier seine Löschfrist überleben.

@@ -11,6 +11,7 @@ import 'code.dart';
 import 'frist.dart';
 import 'krypto/anruf_schluessel.dart';
 import 'krypto/tresor.dart';
+import 'sprache.dart';
 import 'tongeraet.dart';
 
 enum AnrufStand {
@@ -20,8 +21,9 @@ enum AnrufStand {
   verbindet('Verbindet …'),
   spricht('Verbunden');
 
-  const AnrufStand(this.text);
-  final String text;
+  const AnrufStand(this._text);
+  final String _text;
+  String get text => tr(_text);
 }
 
 class Anruf {
@@ -103,9 +105,11 @@ class Anrufe extends ChangeNotifier {
     _sagen(a, 'start', {'salz': base64Encode(a._salz)});
     _wecken(a, _klingelzeit, () {
       _melden(a.stand == AnrufStand.klingeltDort
-          ? 'Niemand hat abgenommen.'
-          : 'Nicht erreichbar. Vielleicht ist das Gerät aus, oder die App dort '
-              'ist älter als 0.12.0.');
+          ? tr('Niemand hat abgenommen.')
+          : tr(
+            'Nicht erreichbar. Vielleicht ist das Gerät aus, oder die App dort '
+            'ist älter als 0.12.0.',
+          ));
       _verpasst(a);
     });
   }
@@ -174,7 +178,7 @@ class Anrufe extends ChangeNotifier {
         unawaited(_sprechen(a));
       case 'ablehnen' when a.vonMir && offen:
         final besetzt = inhalt['besetzt'] == true;
-        _melden(besetzt ? 'Gerade besetzt.' : 'Der Anruf wurde abgelehnt.');
+        _melden(besetzt ? tr('Gerade besetzt.') : tr('Der Anruf wurde abgelehnt.'));
         // Auch für sein anderes Gerät.
         if (besetzt) return _verpasst(a);
         _sagen(a, 'ende');
@@ -187,7 +191,7 @@ class Anrufe extends ChangeNotifier {
           unawaited(_sprechen(a));
         }
       case 'ende':
-        if (a._dauer.isRunning) _melden('Anruf beendet.');
+        if (a._dauer.isRunning) _melden(tr('Anruf beendet.'));
         _fertig(a);
     }
   }
@@ -302,7 +306,7 @@ class Anrufe extends ChangeNotifier {
   // ---------------------------------------------------------------
 
   void _abgerissen() {
-    _melden('Die Verbindung zum anderen ist abgerissen.');
+    _melden(tr('Die Verbindung zum anderen ist abgerissen.'));
     auflegen();
   }
 

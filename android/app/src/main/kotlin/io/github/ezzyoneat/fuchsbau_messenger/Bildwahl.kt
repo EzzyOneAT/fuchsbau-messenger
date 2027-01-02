@@ -61,7 +61,10 @@ object Bildwahl {
             @Suppress("DEPRECATION")
             fenster.startActivityForResult(auswahl, FRAGE)
         } catch (_: ActivityNotFoundException) {
-            frage?.error("keine_auswahl", "Auf diesem Handy gibt es keine Bildauswahl.", null)
+            frage?.error("keine_auswahl", tr(
+                "Auf diesem Handy gibt es keine Bildauswahl.",
+                "This phone has no picture picker.",
+            ), null)
             frage = null
         }
     }
@@ -83,10 +86,13 @@ object Bildwahl {
                 val bytes = ergebnis.getOrNull()
                 when {
                     ergebnis.isFailure -> antwort.error(
-                        "lesen", "Das Bild konnte nicht geöffnet werden.", null,
+                        "lesen", tr(
+                            "Das Bild konnte nicht geöffnet werden.",
+                            "The picture couldn't be opened.",
+                        ), null,
                     )
                     bytes == null -> antwort.error(
-                        "gross", "Das Bild ist größer als 50 MB.", null,
+                        "gross", tr("Das Bild ist größer als 50 MB.", "The picture is larger than 50 MB."), null,
                     )
                     else -> antwort.success(bytes)
                 }

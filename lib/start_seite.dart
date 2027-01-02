@@ -11,6 +11,7 @@ import 'koppelung.dart';
 import 'leitung.dart';
 import 'server_felder.dart';
 import 'sicherung_seite.dart';
+import 'sprache.dart';
 
 /// Erscheint nur beim ersten Start: Name und Server eingeben, Konto anlegen.
 class StartSeite extends StatefulWidget {
@@ -101,7 +102,7 @@ class _StartSeiteState extends State<StartSeite> {
     final code = eingabe.code;
 
     if (name.isEmpty) {
-      setState(() => _fehler = 'Bitte gib einen Namen ein.');
+      setState(() => _fehler = tr('Bitte gib einen Namen ein.'));
       return;
     }
     if (adresse == null || code == null) {
@@ -111,7 +112,7 @@ class _StartSeiteState extends State<StartSeite> {
     final einladung = einladungLesen(_einladungFeld.text);
     if (einladung == null) {
       setState(() => _fehler =
-          'Der Einladungs-Code sieht so aus: EIN-7K2M-9QXD-4TRW-H6PA');
+          tr('Der Einladungs-Code sieht so aus: EIN-7K2M-9QXD-4TRW-H6PA'));
       return;
     }
 
@@ -127,7 +128,7 @@ class _StartSeiteState extends State<StartSeite> {
     } catch (fehler) {
       debugPrint('Konto anlegen: ${fehler.runtimeType}');
       if (mounted) {
-        setState(() => _fehler = 'Das Konto konnte nicht gespeichert werden.');
+        setState(() => _fehler = tr('Das Konto konnte nicht gespeichert werden.'));
       }
     }
     if (mounted) setState(() => _laedt = false);
@@ -179,15 +180,17 @@ class _StartSeiteState extends State<StartSeite> {
               style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 8),
-            const Text(
-              'Ende-zu-Ende-verschlüsselt (Testversion)',
+            Text(
+              tr('Ende-zu-Ende-verschlüsselt (Testversion)'),
               textAlign: TextAlign.center,
               style: TextStyle(color: Farben.minze),
             ),
             if (widget.abgemeldet) ...[
               const SizedBox(height: 12),
-              const Text(
-                'Dieses Gerät wurde abgemeldet. Hier ist nichts mehr gespeichert.',
+              Text(
+                tr(
+                  'Dieses Gerät wurde abgemeldet. Hier ist nichts mehr gespeichert.',
+                ),
                 textAlign: TextAlign.center,
               ),
             ],
@@ -196,7 +199,7 @@ class _StartSeiteState extends State<StartSeite> {
               controller: _nameFeld,
               maxLength: 20,
               textInputAction: TextInputAction.next,
-              decoration: const InputDecoration(labelText: 'Dein Name'),
+              decoration: InputDecoration(labelText: tr('Dein Name')),
             ),
             const SizedBox(height: 8),
             ServerFelder(
@@ -212,23 +215,23 @@ class _StartSeiteState extends State<StartSeite> {
             const SizedBox(height: 20),
             FilledButton(
               onPressed: _laedt ? null : _kontoAnlegen,
-              child: Text(_laedt ? 'Einen Moment …' : 'Konto anlegen'),
+              child: Text(_laedt ? tr('Einen Moment …') : tr('Konto anlegen')),
             ),
             const SizedBox(height: 4),
             TextButton(
               onPressed: _laedt ? null : _zurueckholen,
-              child: const Text('Ich habe eine Sicherung'),
+              child: Text(tr('Ich habe eine Sicherung')),
             ),
             TextButton(
               onPressed: _laedt ? null : _koppeln,
-              child: const Text('Mit meinem Handy koppeln'),
+              child: Text(tr('Mit meinem Handy koppeln')),
             ),
             TextButton(
               onPressed: () => Navigator.push(
                 context,
                 MaterialPageRoute<void>(builder: (_) => const DatenschutzSeite()),
               ),
-              child: const Text('Datenschutz'),
+              child: Text(tr('Datenschutz')),
             ),
           ],
         ),

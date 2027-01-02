@@ -7,11 +7,12 @@ import 'bild_saeubern.dart';
 import 'dateien.dart';
 import 'farben.dart';
 import 'nachricht.dart';
+import 'sprache.dart';
 import 'verbindung.dart';
 
 /// „4,2 MB“ oder „350 KB“
 String groesseText(int bytes) => bytes >= 1000 * 1000
-    ? '${(bytes / 1000 / 1000).toStringAsFixed(1).replaceAll('.', ',')} MB'
+    ? '${(bytes / 1000 / 1000).toStringAsFixed(1).replaceAll('.', aufEnglisch ? '.' : ',')} MB'
     : '${(bytes / 1000).ceil()} KB';
 
 /// Entschlüsselt ein Bild und zeigt es. Der Klartext liegt nur im
@@ -103,7 +104,7 @@ class _BildAnzeigeState extends State<BildAnzeige> {
       image: bild,
       fit: widget.form,
       gaplessPlayback: true,
-      semanticLabel: 'Bild',
+      semanticLabel: tr('Bild'),
       errorBuilder: (_, _, _) => const _Kaputt(),
     );
   }
@@ -113,11 +114,11 @@ class _Kaputt extends StatelessWidget {
   const _Kaputt();
 
   @override
-  Widget build(BuildContext context) => const Center(
+  Widget build(BuildContext context) => Center(
         child: Icon(
           Icons.broken_image_outlined,
           color: Farben.leise,
-          semanticLabel: 'Bild kann nicht angezeigt werden',
+          semanticLabel: tr('Bild kann nicht angezeigt werden'),
         ),
       );
 }
@@ -180,7 +181,7 @@ class _BildSeiteState extends State<BildSeite> {
       return '${bild.breite} × ${bild.hoehe} · ${groesseText(bild.groesse)}';
     }
     final rest = widget.verbindung.rest(n).inMilliseconds / 1000;
-    return 'Löscht sich in ${rest.ceil()} s';
+    return tr('Löscht sich in {1} s', [rest.ceil()]);
   }
 
   void _pruefen() {
@@ -254,7 +255,7 @@ class _VorschauSeiteState extends State<VorschauSeite> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text('Bild an ${widget.empfaenger}')),
+      appBar: AppBar(title: Text(tr('Bild an {1}', [widget.empfaenger]))),
       body: SafeArea(
         child: Column(
           children: [
@@ -264,7 +265,7 @@ class _VorschauSeiteState extends State<VorschauSeite> {
                 child: Image(
                   image: _bild,
                   fit: BoxFit.contain,
-                  semanticLabel: 'Vorschau',
+                  semanticLabel: tr('Vorschau'),
                   errorBuilder: (_, _, _) => const _Kaputt(),
                 ),
               ),
@@ -272,9 +273,12 @@ class _VorschauSeiteState extends State<VorschauSeite> {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Text(
-                'Originalqualität, ${groesseText(widget.bild.bytes.length)}. '
-                'Ort und andere versteckte Daten sind entfernt. '
-                'Nach dem Ansehen löscht es sich.',
+                tr(
+                  'Originalqualität, {1}. '
+                  'Ort und andere versteckte Daten sind entfernt. '
+                  'Nach dem Ansehen löscht es sich.',
+                  [groesseText(widget.bild.bytes.length)],
+                ),
                 textAlign: TextAlign.center,
                 style: const TextStyle(fontSize: 12, color: Farben.leise),
               ),
@@ -291,8 +295,8 @@ class _VorschauSeiteState extends State<VorschauSeite> {
                       maxLength: 1000,
                       textCapitalization: TextCapitalization.sentences,
                       enableIMEPersonalizedLearning: false,
-                      decoration: const InputDecoration(
-                        hintText: 'Text dazu (muss nicht sein)',
+                      decoration: InputDecoration(
+                        hintText: tr('Text dazu (muss nicht sein)'),
                         counterText: '',
                         isDense: true,
                       ),
@@ -302,7 +306,7 @@ class _VorschauSeiteState extends State<VorschauSeite> {
                   IconButton.filled(
                     onPressed: () => Navigator.pop(context, _text.text.trim()),
                     icon: const Icon(Icons.send),
-                    tooltip: 'Bild senden',
+                    tooltip: tr('Bild senden'),
                   ),
                 ],
               ),

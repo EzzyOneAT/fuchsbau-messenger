@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'bausteine.dart';
 import 'farben.dart';
 import 'kontakt_aktionen.dart';
+import 'sprache.dart';
 import 'verbindung.dart';
 
 /// Alle blockierten Kontakte. Hier kann man sie wieder freigeben.
@@ -13,26 +14,28 @@ class BlockierteSeite extends StatelessWidget {
   void _freigeben(BuildContext context, String code) {
     if (verbindung.freigeben(code)) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Gerade keine Verbindung zum Server.')),
+      SnackBar(content: Text(tr('Gerade keine Verbindung zum Server.'))),
     );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Blockierte Kontakte')),
+      appBar: AppBar(title: Text(tr('Blockierte Kontakte'))),
       body: SafeArea(
         child: ListenableBuilder(
           listenable: verbindung,
           builder: (context, _) {
             final alle = verbindung.blockierte;
             if (alle.isEmpty) {
-              return const Center(
+              return Center(
                 child: Padding(
                   padding: EdgeInsets.all(40),
                   child: Text(
-                    'Du hast niemanden blockiert. Das geht im Chat oben rechts '
-                    'oder wenn du lange auf einen Kontakt drückst.',
+                    tr(
+                      'Du hast niemanden blockiert. Das geht im Chat oben rechts '
+                      'oder wenn du lange auf einen Kontakt drückst.',
+                    ),
                     textAlign: TextAlign.center,
                     style: TextStyle(color: Farben.leise),
                   ),
@@ -54,12 +57,12 @@ class BlockierteSeite extends StatelessWidget {
                             onPressed: () =>
                                 kontaktLoeschen(context, verbindung, code, name),
                             icon: const Icon(Icons.delete_outline),
-                            tooltip: 'Kontakt löschen',
+                            tooltip: tr('Kontakt löschen'),
                           ),
                         IconButton.filled(
                           onPressed: () => _freigeben(context, code),
                           icon: const Icon(Icons.lock_open, color: Colors.black),
-                          tooltip: 'Freigeben',
+                          tooltip: tr('Freigeben'),
                         ),
                       ],
                     ),

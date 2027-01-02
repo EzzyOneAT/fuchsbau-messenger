@@ -25,6 +25,7 @@ import 'profil_blatt.dart';
 import 'sicherheit_seite.dart';
 import 'smiley_auswahl.dart';
 import 'smiley_text.dart';
+import 'sprache.dart';
 import 'status.dart';
 import 'sticker_auswahl.dart';
 import 'ton.dart';
@@ -77,7 +78,7 @@ class _ChatSeiteState extends State<ChatSeite> {
   String get _name =>
       _gruppe?.name ??
       widget.verbindung.kontakt(widget.partner)?.name ??
-      'Nicht mehr da';
+      tr('Nicht mehr da');
 
   /// Ohne geprüften Schlüssel wird gar nichts gesendet.
   bool get _erlaubt =>
@@ -233,11 +234,14 @@ class _ChatSeiteState extends State<ChatSeite> {
     if (dokument == null || !mounted) return;
     final ja = await nachfragen(
       context,
-      'Dokument an $_name senden?',
-      '${dokument.name}\n${groesseText(dokument.bytes.length)}\n\n'
-          'Geprüft: Keine Skripte, Makros oder versteckten Dateien gefunden.\n\n'
-          'Angaben wie der Name des Autors bleiben im Dokument stehen.',
-      'Senden',
+      tr('Dokument an {1} senden?', [_name]),
+      tr(
+        '{1}\n{2}\n\n'
+        'Geprüft: Keine Skripte, Makros oder versteckten Dateien gefunden.\n\n'
+        'Angaben wie der Name des Autors bleiben im Dokument stehen.',
+        [dokument.name, groesseText(dokument.bytes.length)],
+      ),
+      tr('Senden'),
     );
     if (!ja || !mounted) return;
     await _verschicken(
@@ -250,13 +254,16 @@ class _ChatSeiteState extends State<ChatSeite> {
   Future<void> _dokumentSpeichern(Nachricht n, Dokument d) async {
     final ja = await nachfragen(
       context,
-      'Dokument speichern?',
-      '${d.name}\n\n'
-          'Die gespeicherte Datei löscht sich NICHT mehr von selbst, und andere '
-          'Programme können sie lesen.\n\n'
-          'Öffne nur Dokumente, die du erwartest. Die Prüfung findet Skripte '
-          'und Makros, aber sie ist kein Virenscanner.',
-      'Speichern',
+      tr('Dokument speichern?'),
+      tr(
+        '{1}\n\n'
+        'Die gespeicherte Datei löscht sich NICHT mehr von selbst, und andere '
+        'Programme können sie lesen.\n\n'
+        'Öffne nur Dokumente, die du erwartest. Die Prüfung findet Skripte '
+        'und Makros, aber sie ist kein Virenscanner.',
+        [d.name],
+      ),
+      tr('Speichern'),
     );
     if (!ja) return;
     try {
@@ -268,13 +275,13 @@ class _ChatSeiteState extends State<ChatSeite> {
       );
       if (!da) return;
       if (!n.eigene) widget.verbindung.angezeigt(widget.partner, n.id);
-      _meldung('Gespeichert.');
+      _meldung(tr('Gespeichert.'));
     } on DokumentFehler catch (fehler) {
       _meldung(fehler.text);
     } on DateiwahlFehler catch (fehler) {
       _meldung(fehler.text);
     } on DateiFehler {
-      _meldung('Das Dokument ist nicht mehr da.');
+      _meldung(tr('Das Dokument ist nicht mehr da.'));
     }
   }
 
@@ -296,7 +303,7 @@ class _ChatSeiteState extends State<ChatSeite> {
   void _tonFehler(Object fehler) => _meldung(
         fehler is TonFehler
             ? fehler.text
-            : 'Die Aufnahme kann nicht abgespielt werden.',
+            : tr('Die Aufnahme kann nicht abgespielt werden.'),
       );
 
   Future<void> _aufnehmen() async {
@@ -335,14 +342,16 @@ class _ChatSeiteState extends State<ChatSeite> {
         child: ListView(
           shrinkWrap: true,
           children: [
-            const ListTile(
+            ListTile(
               title: Text(
-                'Wann löschen?',
+                tr('Wann löschen?'),
                 style: TextStyle(fontWeight: FontWeight.w600),
               ),
               subtitle: Text(
-                'Die Zeit läuft ab jetzt, auf allen Geräten. Später als '
-                '24 Stunden nach dem Absenden geht nie.',
+                tr(
+                  'Die Zeit läuft ab jetzt, auf allen Geräten. Später als '
+                  '24 Stunden nach dem Absenden geht nie.',
+                ),
               ),
             ),
             for (final f in Frist.values)
@@ -350,8 +359,8 @@ class _ChatSeiteState extends State<ChatSeite> {
                 enabled: markiert.any((n) => widget.verbindung.fristPasst(n, f)),
                 title: Text(
                   f == Frist.stunden24
-                      ? '24 Stunden nach dem Absenden'
-                      : 'Nach ${f.text}',
+                      ? tr('24 Stunden nach dem Absenden')
+                      : tr('Nach {1}', [f.text]),
                 ),
                 onTap: () => Navigator.pop(blatt, f),
               ),
@@ -366,7 +375,7 @@ class _ChatSeiteState extends State<ChatSeite> {
       {for (final n in markiert) n.id},
       frist,
     );
-    _meldung(fehler ?? 'Löschfrist geändert.');
+    _meldung(fehler ?? tr('Löschfrist geändert.'));
   }
 
   void _bildOeffnen(Nachricht nachricht) {
@@ -521,13 +530,13 @@ class _ChatSeiteState extends State<ChatSeite> {
                   IconButton(
                     onPressed: _gruppeOeffnen,
                     icon: const Icon(Icons.info_outline),
-                    tooltip: 'Mitglieder',
+                    tooltip: tr('Mitglieder'),
                   ),
                 if (kontakt != null && geprueft)
                   IconButton(
                     onPressed: () => widget.verbindung.anrufen(widget.partner),
                     icon: const Icon(Icons.call),
-                    tooltip: 'Anrufen',
+                    tooltip: tr('Anrufen'),
                   ),
                 if (kontakt != null && geprueft)
                   IconButton(
@@ -538,19 +547,19 @@ class _ChatSeiteState extends State<ChatSeite> {
                           : Icons.lock,
                       color: Farben.minze,
                     ),
-                    tooltip: 'Verschlüsselung',
+                    tooltip: tr('Verschlüsselung'),
                   ),
                 if (kontakt != null)
                   PopupMenuButton<void>(
-                    tooltip: 'Mehr',
+                    tooltip: tr('Mehr'),
                     itemBuilder: (_) => [
                       PopupMenuItem(
                         onTap: () => _kontaktTun(kontaktBlockieren),
-                        child: const Text('Blockieren'),
+                        child: Text(tr('Blockieren')),
                       ),
                       PopupMenuItem(
                         onTap: () => _kontaktTun(kontaktLoeschen),
-                        child: const Text('Kontakt löschen'),
+                        child: Text(tr('Kontakt löschen')),
                       ),
                     ],
                   ),
@@ -598,16 +607,16 @@ class _ChatSeiteState extends State<ChatSeite> {
         leading: IconButton(
           onPressed: () => setState(_markiert.clear),
           icon: const Icon(Icons.close),
-          tooltip: 'Nichts markieren',
+          tooltip: tr('Nichts markieren'),
         ),
-        title: Text('${markiert.length} markiert'),
+        title: Text(tr('{1} markiert', [markiert.length])),
         actions: [
           if (markiert.length == 1 && _erlaubt)
             IconButton(
               onPressed: () => _antworten(markiert.single),
               icon: const Icon(Icons.reply),
               color: Farben.fuchs,
-              tooltip: 'Antworten',
+              tooltip: tr('Antworten'),
             ),
           // Die Frist bestimmt nur, wer sie geschrieben hat.
           if (markiert.every((n) => n.eigene))
@@ -615,19 +624,21 @@ class _ChatSeiteState extends State<ChatSeite> {
               onPressed: () => _fristAendern(markiert),
               icon: const Icon(Icons.timer_outlined),
               color: Farben.fuchs,
-              tooltip: 'Löschfrist der markierten ändern',
+              tooltip: tr('Löschfrist der markierten ändern'),
             ),
         ],
       );
 
   /// Wer mitliest: nur die, die der Einladung zugestimmt haben.
   String _gruppenText(Gruppe gruppe) {
-    if (!widget.verbindung.verbunden) return 'Keine Verbindung zum Server';
+    if (!widget.verbindung.verbunden) return tr('Keine Verbindung zum Server');
     final dabei = [
       for (final m in gruppe.mitglieder)
         if (m.dabei == Dabei.ja) widget.verbindung.nameIn(gruppe, m.code),
     ];
-    return dabei.length > 1 ? dabei.join(', ') : 'Noch ist niemand beigetreten';
+    return dabei.length > 1 ? dabei.join(', ') : tr(
+      'Noch ist niemand beigetreten',
+    );
   }
 
   String _statusText(
@@ -636,12 +647,12 @@ class _ChatSeiteState extends State<ChatSeite> {
     bool online,
     Status status,
   ) {
-    if (!widget.verbindung.verbunden) return 'Keine Verbindung zum Server';
-    if (!istKontakt) return 'Ihr seid nicht mehr verbunden';
-    if (!geprueft) return 'ACHTUNG: Schlüssel passt nicht zum Code!';
+    if (!widget.verbindung.verbunden) return tr('Keine Verbindung zum Server');
+    if (!istKontakt) return tr('Ihr seid nicht mehr verbunden');
+    if (!geprueft) return tr('ACHTUNG: Schlüssel passt nicht zum Code!');
     return online || status.text.isNotEmpty
         ? status.zeile(online: online)
-        : 'offline, bekommt Nachrichten später';
+        : tr('offline, bekommt Nachrichten später');
   }
 
   Widget _liste(List<Nachricht> nachrichten, bool obenauf, bool markieren) {
@@ -705,7 +716,7 @@ class _ChatSeiteState extends State<ChatSeite> {
     final n = widget.verbindung.nachricht(widget.partner, id);
     final wer = switch (n) {
       null => null,
-      Nachricht(eigene: true) => 'Du',
+      Nachricht(eigene: true) => tr('Du'),
       Nachricht(:final von?) => widget.verbindung.nameIn(_gruppe, von),
       _ => _name,
     };
@@ -735,16 +746,16 @@ class _ChatSeiteState extends State<ChatSeite> {
           SmileyText(
             klein: true,
             n == null
-                ? 'Diese Nachricht hat sich schon gelöscht.'
+                ? tr('Diese Nachricht hat sich schon gelöscht.')
                 : geheim
-                    ? 'Noch nicht gelesen'
+                    ? tr('Noch nicht gelesen')
                     : n.text.isNotEmpty
                         ? n.text
                         : switch (n.anhang) {
-                            Bild() => 'Bild',
-                            Videodatei() => 'Video',
-                            Aufnahme() => 'Sprachnachricht',
-                            Sticker() => 'Sticker',
+                            Bild() => tr('Bild'),
+                            Videodatei() => tr('Video'),
+                            Aufnahme() => tr('Sprachnachricht'),
+                            Sticker() => tr('Sticker'),
                             Dokument(:final name) => name,
                             null => '',
                           },
@@ -761,13 +772,15 @@ class _ChatSeiteState extends State<ChatSeite> {
         padding: const EdgeInsets.only(left: 12),
         child: Row(
           children: [
-            Icon(Icons.reply, color: Farben.fuchs, semanticLabel: 'Antwort auf'),
+            Icon(Icons.reply, color: Farben.fuchs, semanticLabel: tr(
+              'Antwort auf',
+            )),
             const SizedBox(width: 8),
             Expanded(child: _zitat(id)),
             IconButton(
               onPressed: () => setState(() => _antwortAuf = null),
               icon: const Icon(Icons.close),
-              tooltip: 'Nicht antworten',
+              tooltip: tr('Nicht antworten'),
             ),
           ],
         ),
@@ -775,7 +788,7 @@ class _ChatSeiteState extends State<ChatSeite> {
 
   Widget _leer() {
     final wer =
-        _gruppe == null ? 'könnt nur ihr beide' : 'können nur die Mitglieder';
+        _gruppe == null ? tr('könnt nur ihr beide') : tr('können nur die Mitglieder');
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(40),
@@ -784,8 +797,11 @@ class _ChatSeiteState extends State<ChatSeite> {
             const Fuchs(breite: 88),
             const SizedBox(height: 24),
             Text(
-              'Hier steht gerade nichts. Was ihr schreibt, $wer '
-              'lesen, und es löscht sich von selbst.',
+              tr(
+                'Hier steht gerade nichts. Was ihr schreibt, {1} '
+                'lesen, und es löscht sich von selbst.',
+                [wer],
+              ),
               textAlign: TextAlign.center,
               style: const TextStyle(color: Farben.leise),
             ),
@@ -880,9 +896,9 @@ class _ChatSeiteState extends State<ChatSeite> {
         child: ListTile(
           onTap: () => _videoAbspielen(video),
           leading: const Icon(Icons.play_circle, size: 36, color: Colors.white),
-          title: const Text('Video ansehen'),
+          title: Text(tr('Video ansehen')),
           subtitle: Text(
-            '${video.dienst} erfährt dabei deine IP-Adresse.',
+            tr('{1} erfährt dabei deine IP-Adresse.', [video.dienst]),
             style: const TextStyle(color: Colors.white70),
           ),
         ),
@@ -917,19 +933,22 @@ class _ChatSeiteState extends State<ChatSeite> {
                   child: CircularProgressIndicator(
                     value: fortschritt == 0 ? null : fortschritt,
                     color: Colors.white,
-                    semanticsLabel: 'Video wird übertragen',
+                    semanticsLabel: tr('Video wird übertragen'),
                   ),
                 ),
           title: Text(
             video.da
-                ? 'Video ansehen'
+                ? tr('Video ansehen')
                 : fortschritt == null
-                    ? 'Video laden'
-                    : 'Video wird geladen',
+                    ? tr('Video laden')
+                    : tr('Video wird geladen'),
           ),
           subtitle: Text(
-            '${dauerText(video.dauer)} · ${groesseText(video.groesse)}\n'
-            'Löscht sich nach dem Ansehen.',
+            tr(
+              '{1} · {2}\n'
+              'Löscht sich nach dem Ansehen.',
+              [dauerText(video.dauer), groesseText(video.groesse)],
+            ),
             style: const TextStyle(color: Colors.white70),
           ),
         ),
@@ -947,9 +966,9 @@ class _ChatSeiteState extends State<ChatSeite> {
                 nachricht: nachricht,
                 bildpunkte: Sticker.kante,
               )
-            : const Center(
+            : Center(
                 child: CircularProgressIndicator(
-                  semanticsLabel: 'Sticker wird geladen',
+                  semanticsLabel: tr('Sticker wird geladen'),
                 ),
               ),
       );
@@ -973,7 +992,7 @@ class _ChatSeiteState extends State<ChatSeite> {
               value: fortschritt,
               color: Colors.white,
               backgroundColor: Colors.white24,
-              semanticsLabel: 'Sprachnachricht wird übertragen',
+              semanticsLabel: tr('Sprachnachricht wird übertragen'),
             ),
           ),
       ],
@@ -1007,7 +1026,7 @@ class _ChatSeiteState extends State<ChatSeite> {
                   child: CircularProgressIndicator(
                     value: fortschritt == 0 ? null : fortschritt,
                     color: Colors.white,
-                    semanticsLabel: 'Dokument wird übertragen',
+                    semanticsLabel: tr('Dokument wird übertragen'),
                   ),
                 ),
           title: Text(
@@ -1016,8 +1035,10 @@ class _ChatSeiteState extends State<ChatSeite> {
             overflow: TextOverflow.ellipsis,
           ),
           subtitle: Text(
-            '${dokument.format.text}, ${groesseText(dokument.groesse)}. '
-            '${dokument.da ? 'Antippen zum Speichern.' : 'Wird geladen.'}',
+            [
+              '${dokument.format.text}, ${groesseText(dokument.groesse)}.',
+              dokument.da ? tr('Antippen zum Speichern.') : tr('Wird geladen.'),
+            ].join(' '),
             style: const TextStyle(color: Colors.white70),
           ),
         ),
@@ -1043,12 +1064,12 @@ class _ChatSeiteState extends State<ChatSeite> {
                   child: CircularProgressIndicator(
                     value: fortschritt == 0 ? null : fortschritt,
                     color: Colors.white,
-                    semanticsLabel: 'Bild wird übertragen',
+                    semanticsLabel: tr('Bild wird übertragen'),
                   ),
                 ),
-          title: Text(bild.da ? 'Bild ansehen' : 'Bild wird geladen'),
+          title: Text(bild.da ? tr('Bild ansehen') : tr('Bild wird geladen')),
           subtitle: Text(
-            'Geht einmal, für ${Frist.bildzeit.inSeconds} Sekunden.',
+            tr('Geht einmal, für {1} Sekunden.', [Frist.bildzeit.inSeconds]),
             style: const TextStyle(color: Colors.white70),
           ),
         ),
@@ -1093,7 +1114,7 @@ class _ChatSeiteState extends State<ChatSeite> {
                     child: CircularProgressIndicator(
                       value: fortschritt == 0 ? null : fortschritt,
                       color: Colors.white,
-                      semanticsLabel: 'Bild wird übertragen',
+                      semanticsLabel: tr('Bild wird übertragen'),
                     ),
                   ),
                 ),
@@ -1109,10 +1130,10 @@ class _ChatSeiteState extends State<ChatSeite> {
     final wartetAufLesen = nachricht.nachLesen && !nachricht.gesehen;
     final rest = wartetAufLesen
         ? switch (nachricht.anhang) {
-            null || Sticker() => 'bis zum Lesen',
-            Bild() || Videodatei() => 'bis zum Ansehen',
-            Aufnahme() => 'bis zum Anhören',
-            Dokument() => 'bis zum Speichern',
+            null || Sticker() => tr('bis zum Lesen'),
+            Bild() || Videodatei() => tr('bis zum Ansehen'),
+            Aufnahme() => tr('bis zum Anhören'),
+            Dokument() => tr('bis zum Speichern'),
           }
         : restText(widget.verbindung.rest(nachricht));
     return Row(
@@ -1134,10 +1155,12 @@ class _ChatSeiteState extends State<ChatSeite> {
 
   Widget _standSymbol(Stand stand) {
     final (symbol, farbe, text) = switch (stand) {
-      Stand.wartet => (Icons.schedule, Colors.white70, 'Wartet auf Verbindung'),
-      Stand.angenommen => (Icons.check, Colors.white70, 'Beim Server'),
-      Stand.zugestellt => (Icons.done_all, Colors.white, 'Zugestellt'),
-      Stand.abgelehnt => (Icons.error, Colors.yellowAccent, 'Nicht gesendet'),
+      Stand.wartet => (Icons.schedule, Colors.white70, tr(
+        'Wartet auf Verbindung',
+      )),
+      Stand.angenommen => (Icons.check, Colors.white70, tr('Beim Server')),
+      Stand.zugestellt => (Icons.done_all, Colors.white, tr('Zugestellt')),
+      Stand.abgelehnt => (Icons.error, Colors.yellowAccent, tr('Nicht gesendet')),
     };
     return Icon(symbol, size: 14, color: farbe, semanticLabel: text);
   }
@@ -1146,14 +1169,14 @@ class _ChatSeiteState extends State<ChatSeite> {
   Widget _fristWahl() {
     final frist = widget.verbindung.fristFuer(widget.partner);
     return PopupMenuButton<Frist>(
-      tooltip: 'Löschfrist ändern',
+      tooltip: tr('Löschfrist ändern'),
       onSelected: (neu) => widget.verbindung.fristSetzen(widget.partner, neu),
       itemBuilder: (_) => [
         for (final f in Frist.values)
           CheckedPopupMenuItem(
             value: f,
             checked: f == frist,
-            child: Text('Nach ${f.text}'),
+            child: Text(tr('Nach {1}', [f.text])),
           ),
       ],
       child: Container(
@@ -1166,7 +1189,7 @@ class _ChatSeiteState extends State<ChatSeite> {
             const SizedBox(width: 6),
             Flexible(
               child: Text(
-                'Neue Nachrichten löschen sich nach ${frist.text}',
+                tr('Neue Nachrichten löschen sich nach {1}', [frist.text]),
                 style: const TextStyle(fontSize: 12, color: Colors.white70),
               ),
             ),
@@ -1193,20 +1216,20 @@ class _ChatSeiteState extends State<ChatSeite> {
                     enabled: erlaubt && !_waehlt,
                     icon: const Icon(Icons.attach_file),
                     iconColor: Farben.fuchs,
-                    tooltip: 'Bild, Video oder Dokument senden',
+                    tooltip: tr('Bild, Video oder Dokument senden'),
                     onSelected: (tun) => tun(),
                     itemBuilder: (_) => [
                       PopupMenuItem(
                         value: () => _bildSenden(Bildwahl.waehlen),
-                        child: const Text('Bild'),
+                        child: Text(tr('Bild')),
                       ),
                       PopupMenuItem(
                         value: _videoSenden,
-                        child: const Text('Video'),
+                        child: Text(tr('Video')),
                       ),
                       PopupMenuItem(
                         value: _dokumentSenden,
-                        child: const Text('Dokument (PDF, Word, Excel)'),
+                        child: Text(tr('Dokument (PDF, Word, Excel)')),
                       ),
                     ],
                   ),
@@ -1215,16 +1238,16 @@ class _ChatSeiteState extends State<ChatSeite> {
                       enabled: erlaubt && !_waehlt,
                       icon: const Icon(Icons.photo_camera_outlined),
                       iconColor: Farben.fuchs,
-                      tooltip: 'Foto oder Video aufnehmen',
+                      tooltip: tr('Foto oder Video aufnehmen'),
                       onSelected: (tun) => tun(),
                       itemBuilder: (_) => [
                         PopupMenuItem(
                           value: () => _bildSenden(Bildwahl.aufnehmen),
-                          child: const Text('Foto aufnehmen'),
+                          child: Text(tr('Foto aufnehmen')),
                         ),
                         PopupMenuItem(
                           value: () => _videoSenden(aufnehmen: true),
-                          child: const Text('Video aufnehmen'),
+                          child: Text(tr('Video aufnehmen')),
                         ),
                       ],
                     ),
@@ -1246,7 +1269,7 @@ class _ChatSeiteState extends State<ChatSeite> {
                 // Die Tastatur soll sich nichts aus dem Chat merken.
                 enableIMEPersonalizedLearning: false,
                 decoration: InputDecoration(
-                  hintText: 'Nachricht',
+                  hintText: tr('Nachricht'),
                   counterText: '', // Zeichenzähler ausblenden
                   isDense: true,
                   suffixIcon: IconButton(
@@ -1256,7 +1279,7 @@ class _ChatSeiteState extends State<ChatSeite> {
                           ? Icons.keyboard_outlined
                           : Icons.emoji_emotions_outlined,
                     ),
-                    tooltip: 'Smileys',
+                    tooltip: tr('Smileys'),
                   ),
                 ),
               ),
@@ -1270,12 +1293,12 @@ class _ChatSeiteState extends State<ChatSeite> {
                 ? IconButton.filled(
                     onPressed: erlaubt ? _aufnehmen : null,
                     icon: const Icon(Icons.mic),
-                    tooltip: 'Sprachnachricht aufnehmen',
+                    tooltip: tr('Sprachnachricht aufnehmen'),
                   )
                 : IconButton.filled(
                     onPressed: erlaubt ? _senden : null,
                     icon: const Icon(Icons.send),
-                    tooltip: 'Senden',
+                    tooltip: tr('Senden'),
                   ),
           ),
         ],

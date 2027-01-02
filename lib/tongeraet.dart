@@ -1,12 +1,14 @@
 import 'package:flutter/services.dart';
 
+import 'sprache.dart';
 import 'ton.dart';
 
 /// Mikrofon oder Lautsprecher gehen gerade nicht. Den Text kann man direkt
 /// anzeigen.
 class TonFehler implements Exception {
-  final String text;
-  const TonFehler(this.text);
+  final String _text;
+  const TonFehler(this._text);
+  String get text => tr(_text);
 }
 
 /// Mikrofon und Lautsprecher des Geräts.
@@ -60,7 +62,7 @@ Future<T?> tonRufen<T>(MethodChannel kanal, String was, [Object? wert]) async {
   try {
     return await kanal.invokeMethod<T>(was, wert);
   } on PlatformException catch (fehler) {
-    throw TonFehler(fehler.message ?? 'Das Gerät meldet einen Fehler.');
+    throw TonFehler(fehler.message ?? tr('Das Gerät meldet einen Fehler.'));
   } on MissingPluginException {
     throw const TonFehler('Das geht auf diesem Gerät noch nicht.');
   }

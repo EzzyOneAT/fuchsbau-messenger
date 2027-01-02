@@ -5,6 +5,7 @@ import 'adresse.dart';
 import 'farben.dart';
 import 'modelle.dart';
 import 'qr_bild.dart';
+import 'sprache.dart';
 import 'verbindung.dart';
 
 /// Holt beim Server eine Einladung für einen neuen Freund und zeigt sie. Wer
@@ -45,7 +46,7 @@ class _EinladenSeiteState extends State<EinladenSeite> {
     await Clipboard.setData(ClipboardData(text: text));
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Einladung kopiert.')),
+      SnackBar(content: Text(tr('Einladung kopiert.'))),
     );
   }
 
@@ -53,7 +54,7 @@ class _EinladenSeiteState extends State<EinladenSeite> {
   Widget build(BuildContext context) {
     final text = _text;
     return Scaffold(
-      appBar: AppBar(title: const Text('Freund einladen')),
+      appBar: AppBar(title: Text(tr('Freund einladen'))),
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -63,10 +64,12 @@ class _EinladenSeiteState extends State<EinladenSeite> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text(
-                    'Diese Einladung gilt für EINEN neuen Freund und 7 Tage. '
-                    'Er scannt sie beim ersten Start der App oder fügt den '
-                    'kopierten Text bei „Server-Adresse“ ein.',
+                  Text(
+                    tr(
+                      'Diese Einladung gilt für EINEN neuen Freund und 7 Tage. '
+                      'Er scannt sie beim ersten Start der App oder fügt den '
+                      'kopierten Text bei „Server-Adresse“ ein.',
+                    ),
                     style: TextStyle(color: Farben.leise),
                   ),
                   const SizedBox(height: 24),
@@ -76,18 +79,20 @@ class _EinladenSeiteState extends State<EinladenSeite> {
                     FilledButton.icon(
                       onPressed: () => _kopieren(text),
                       icon: const Icon(Icons.copy),
-                      label: const Text('Einladung kopieren'),
+                      label: Text(tr('Einladung kopieren')),
                     ),
                   ] else if (!_laedt)
-                    const Text(
-                      'Der Server hat keine Einladung geschickt. '
-                      'Versuch es in einer Minute noch einmal.',
+                    Text(
+                      tr(
+                        'Der Server hat keine Einladung geschickt. '
+                        'Versuch es in einer Minute noch einmal.',
+                      ),
                       style: TextStyle(color: Farben.warnung),
                     ),
                   const SizedBox(height: 8),
                   TextButton(
                     onPressed: _laedt ? null : _holen,
-                    child: Text(_laedt ? 'Einen Moment …' : 'Neue Einladung'),
+                    child: Text(_laedt ? tr('Einen Moment …') : tr('Neue Einladung')),
                   ),
                 ],
               ),

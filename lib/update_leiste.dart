@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'bausteine.dart';
 import 'farben.dart';
 import 'neues_anzeige.dart';
+import 'sprache.dart';
 import 'update.dart';
 import 'updater.dart';
 
@@ -15,9 +16,9 @@ class UpdateLeiste extends StatelessWidget {
     final ja = await nachfragen(
       context,
       'Version ${neu.name}',
-      '\nDein Konto und deine Chats bleiben erhalten.',
-      'Installieren',
-      oben: NeuesText(neu.neues),
+      tr('\nDein Konto und deine Chats bleiben erhalten.'),
+      tr('Installieren'),
+      oben: NeuesText(neu.text),
     );
     if (ja) await updater.laden();
   }
@@ -41,14 +42,14 @@ class UpdateLeiste extends StatelessWidget {
                 Expanded(
                   child: Text(
                     fortschritt == null
-                        ? 'Neue Version ${neu.name}'
-                        : 'Wird geladen: ${(fortschritt * 100).floor()} %',
+                        ? tr('Neue Version {1}', [neu.name])
+                        : tr('Wird geladen: {1} %', [(fortschritt * 100).floor()]),
                   ),
                 ),
                 if (fortschritt == null)
                   TextButton(
                     onPressed: () => _fragen(context, neu),
-                    child: const Text('Ansehen'),
+                    child: Text(tr('Ansehen')),
                   ),
               ],
             ),

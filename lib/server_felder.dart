@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'adresse.dart';
 import 'code.dart';
 import 'scanner.dart';
+import 'sprache.dart';
 
 /// Die Eingabefelder für den Server. Man kann auch eine ganze Einladung in das
 /// erste Feld einfügen oder am Handy ihren QR-Code scannen.
@@ -30,16 +31,16 @@ class ServerFelder extends StatelessWidget {
     final uri = serverAdresse(adresse);
     final serverCode = serverCodeLesen(code);
     final fehler = uri == null
-        ? 'Bitte gib eine Server-Adresse ein, z. B. 192.168.8.20:8765'
+        ? tr('Bitte gib eine Server-Adresse ein, z. B. 192.168.8.20:8765')
         : serverCode == null
-            ? 'Der Server-Code sieht so aus: SRV-7K2M-9QXD-4TRW-H6PA'
+            ? tr('Der Server-Code sieht so aus: SRV-7K2M-9QXD-4TRW-H6PA')
             : null;
     return (adresse: uri, code: serverCode, fehler: fehler);
   }
 
   Future<void> _scannen(BuildContext context) async {
     final text = await Scanner.scannen(
-      'Einladung scannen',
+      tr('Einladung scannen'),
       (text) => serverTextLesen(text) == null ? null : text,
     );
     if (text != null && context.mounted) _uebernehmen(text);
@@ -65,10 +66,10 @@ class ServerFelder extends StatelessWidget {
           autocorrect: false,
           onChanged: _uebernehmen,
           decoration: InputDecoration(
-            labelText: 'Server-Adresse',
+            labelText: tr('Server-Adresse'),
             helperText: einladung == null
                 ? null
-                : 'Füge hier einfach die ganze Einladung ein.',
+                : tr('Füge hier einfach die ganze Einladung ein.'),
             helperMaxLines: 3,
           ),
         ),
@@ -80,8 +81,8 @@ class ServerFelder extends StatelessWidget {
           textInputAction:
               einladung == null ? TextInputAction.done : TextInputAction.next,
           onSubmitted: einladung == null ? (_) => onFertig() : null,
-          decoration: const InputDecoration(
-            labelText: 'Server-Code',
+          decoration: InputDecoration(
+            labelText: tr('Server-Code'),
             hintText: 'SRV-…',
           ),
         ),
@@ -92,8 +93,8 @@ class ServerFelder extends StatelessWidget {
             autocorrect: false,
             textCapitalization: TextCapitalization.characters,
             onSubmitted: (_) => onFertig(),
-            decoration: const InputDecoration(
-              labelText: 'Einladungs-Code',
+            decoration: InputDecoration(
+              labelText: tr('Einladungs-Code'),
               hintText: 'EIN-…',
             ),
           ),
@@ -103,7 +104,7 @@ class ServerFelder extends StatelessWidget {
           TextButton.icon(
             onPressed: () => _scannen(context),
             icon: const Icon(Icons.qr_code_scanner),
-            label: const Text('Einladung scannen'),
+            label: Text(tr('Einladung scannen')),
           ),
         ],
       ],

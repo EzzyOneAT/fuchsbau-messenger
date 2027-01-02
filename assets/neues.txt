@@ -1,3 +1,10 @@
+# 0.14.0
+Neu
+- Die App kann jetzt auch Englisch. Normal richtet sie sich nach der Sprache deines Geräts. Ändern kannst du das unter Einstellungen → Sprache.
+Behoben
+- Zwei gekoppelte Geräte: War der PC länger aus, standen die Nachrichten danach in der falschen Reihenfolge, erst alle von dir und dann alle von den anderen.
+- Was du am Handy schon gelesen oder angesehen hast, gilt jetzt auch am PC als gelesen oder ist dort weg. Bisher konnten Bilder dort noch einmal auftauchen.
+
 # 0.13.5
 Neu
 - Videos direkt in der App aufnehmen: Kamera → Video aufnehmen. In Full HD und so, dass es jedes Gerät abspielt. Etwa 2 Minuten passen in ein Video.

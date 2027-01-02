@@ -23,6 +23,7 @@ import 'package:fuchsbau_messenger/schrift.dart';
 import 'package:fuchsbau_messenger/farben.dart';
 import 'package:fuchsbau_messenger/film_seite.dart';
 import 'package:fuchsbau_messenger/frist.dart';
+import 'package:fuchsbau_messenger/geraetesprache.dart';
 import 'package:fuchsbau_messenger/gruppe.dart';
 import 'package:fuchsbau_messenger/koppeln_seite.dart';
 import 'package:fuchsbau_messenger/koppelung.dart';
@@ -45,6 +46,7 @@ import 'package:fuchsbau_messenger/sicherung_seite.dart';
 import 'package:fuchsbau_messenger/smiley_auswahl.dart';
 import 'package:fuchsbau_messenger/smiley_text.dart';
 import 'package:fuchsbau_messenger/sperre.dart';
+import 'package:fuchsbau_messenger/sprache.dart';
 import 'package:fuchsbau_messenger/start_seite.dart';
 import 'package:fuchsbau_messenger/status.dart';
 import 'package:fuchsbau_messenger/ton.dart';
@@ -516,6 +518,82 @@ void _tests() {
     danach.allesVergessen();
     expect(danach.design, Farbschema.fuchsbau);
     danach.beenden();
+    await aufhoeren(tester, v);
+  });
+
+  testWidgets('Sprache: wählen, gilt sofort überall und bleibt', (tester) async {
+    addTearDown(() => spracheAnwenden(Sprache.deutsch));
+    final gesagt = <Object?>[];
+    const kanal = MethodChannel('fuchsbau/sprache');
+    final bote = tester.binding.defaultBinaryMessenger;
+    bote.setMockMethodCallHandler(kanal, (ruf) async {
+      gesagt.add(ruf.arguments);
+      return null;
+    });
+    addTearDown(() => bote.setMockMethodCallHandler(kanal, null));
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    tester.platformDispatcher.localeTestValue = const Locale('de');
+    final krypto = (await tester.runAsync(() => Krypto.neu(Tresor.imSpeicher())))!;
+    final konto = testKonto(krypto);
+    final v = _MitKontakt()..starten(konto, krypto);
+    void anwenden() => spracheAnwenden(v.sprache); // Dasselbe macht main.dart.
+    v.addListener(anwenden);
+    addTearDown(() => v.removeListener(anwenden));
+    anwenden();
+    await tester.pumpWidget(
+      MaterialApp(home: ChatSeite(verbindung: v, partner: partner)),
+    );
+    await warten(tester);
+    unawaited(tester.state<NavigatorState>(find.byType(Navigator)).push(
+          MaterialPageRoute<void>(
+            builder: (_) => EinstellungenSeite(
+              konto: konto,
+              verbindung: v,
+              onKontoGeaendert: (_) async {},
+              onAbmelden: () async {},
+            ),
+          ),
+        ));
+    await tester.pumpAndSettle();
+    Future<void> waehlen(String zeile, Sprache wahl) async {
+      await tester.scrollUntilVisible(find.text(zeile), 100,
+          scrollable: find.byType(Scrollable).first);
+      await tester.ensureVisible(find.text(zeile));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(zeile));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(RadioListTile<Sprache>, wahl.text));
+      await tester.pumpAndSettle();
+      await warten(tester);
+      expect(v.sprache, wahl);
+    }
+
+    await waehlen('Sprache', Sprache.englisch);
+    expect(find.text('Language'), findsOneWidget);
+    expect(find.text('Sprache'), findsNothing);
+    // Auch der Chat darunter.
+    expect(find.text('Message', skipOffstage: false), findsOneWidget);
+    expect(find.text('Nachricht', skipOffstage: false), findsNothing);
+    await waehlen('Language', Sprache.deutsch);
+    expect(find.text('Nachricht', skipOffstage: false), findsOneWidget);
+    await waehlen('Sprache', Sprache.automatisch);
+    expect(aufEnglisch, isFalse);
+    // Jemand stellt das Handy um.
+    tester.platformDispatcher.localeTestValue = const Locale('en', 'US');
+    anwenden();
+    await tester.pump();
+    expect(find.text('Language'), findsOneWidget);
+    await warten(tester);
+    // Android und Windows wissen Bescheid, auch gleich nach dem Start.
+    expect(gesagt, [false, true, false, true]);
+
+    await v.spracheSetzen(Sprache.deutsch);
+    final danach = Verbindung()..starten(konto, krypto);
+    expect(danach.sprache, Sprache.deutsch);
+    danach.allesVergessen();
+    expect(danach.sprache, Sprache.automatisch);
+    danach.beenden();
+    v.removeListener(anwenden);
     await aufhoeren(tester, v);
   });
 

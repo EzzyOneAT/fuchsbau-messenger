@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'farben.dart';
+import 'sprache.dart';
 import 'verbindung.dart';
 
 /// Zeigt die Sicherheitsnummer zum Vergleichen.
@@ -30,7 +31,7 @@ class SicherheitSeite extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Verschlüsselung')),
+      appBar: AppBar(title: Text(tr('Verschlüsselung'))),
       body: SafeArea(
         child: ListenableBuilder(
           listenable: verbindung,
@@ -42,13 +43,13 @@ class SicherheitSeite extends StatelessWidget {
                 const Icon(Icons.lock, size: 48, color: Farben.minze),
                 const SizedBox(height: 12),
                 Text(
-                  'Nur du und $name könnt eure Nachrichten lesen.',
+                  tr('Nur du und {1} könnt eure Nachrichten lesen.', [name]),
                   textAlign: TextAlign.center,
                   style: const TextStyle(fontSize: 18),
                 ),
                 const SizedBox(height: 24),
                 Text(
-                  nummer == null ? 'Nicht verfügbar' : formatiert(nummer),
+                  nummer == null ? tr('Nicht verfügbar') : formatiert(nummer),
                   textAlign: TextAlign.center,
                   style: const TextStyle(
                     fontFamily: 'monospace',
@@ -58,15 +59,18 @@ class SicherheitSeite extends StatelessWidget {
                 ),
                 const SizedBox(height: 24),
                 Text(
-                  'Vergleiche diese Nummer mit der auf dem Gerät von $name, '
-                  'am besten persönlich. Ist sie gleich, sitzt niemand '
-                  'dazwischen.\n\nCode: $partner',
+                  tr(
+                    'Vergleiche diese Nummer mit der auf dem Gerät von {1}, '
+                    'am besten persönlich. Ist sie gleich, sitzt niemand '
+                    'dazwischen.\n\nCode: {2}',
+                    [name, partner],
+                  ),
                   textAlign: TextAlign.center,
                   style: const TextStyle(color: Farben.leise),
                 ),
                 const SizedBox(height: 12),
                 SwitchListTile(
-                  title: const Text('Nummern sind gleich'),
+                  title: Text(tr('Nummern sind gleich')),
                   value: verbindung.verglichen(partner),
                   onChanged: nummer == null
                       ? null

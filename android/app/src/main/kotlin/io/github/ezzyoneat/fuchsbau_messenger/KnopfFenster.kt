@@ -66,14 +66,14 @@ abstract class KnopfFenster : KameraFenster() {
 
     override fun aufbauen(rand: Int): View {
         dicke = rand / 4
-        wenden = knopf("Wenden") {
+        wenden = knopf(tr("Wenden", "Flip")) {
             vorne = !vorne
             hell = false
             schliessen()
             sperren()
             starten()
         }
-        licht = knopf("Licht an") {
+        licht = knopf(tr("Licht an", "Light on")) {
             hell = !hell
             zeigen()
             bereit()
@@ -161,7 +161,7 @@ abstract class KnopfFenster : KameraFenster() {
         bedienbar(wenden, true)
         bedienbar(licht, daten?.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true)
         licht.visibility = if (licht.isEnabled) View.VISIBLE else View.INVISIBLE
-        licht.text = if (hell) "Licht aus" else "Licht an"
+        licht.text = if (hell) tr("Licht aus", "Light off") else tr("Licht an", "Light on")
     }
 
     /** Dieselbe Form wie die Aufnahme, damit man genau das sieht, was man schickt. */

@@ -10,6 +10,8 @@
 #include <thread>
 #include <utility>
 
+#include "utils.h"
+
 using ABI::Windows::Foundation::IAsyncOperation;
 using Microsoft::WRL::ComPtr;
 using Microsoft::WRL::Wrappers::HStringReference;
@@ -52,10 +54,11 @@ Ergebnis Fragen(HWND fenster) {
     return kFehlt;
   }
 
+  const wchar_t* titel = Tr(L"Fuchsbau entsperren", L"Unlock Fuchsbau");
   ComPtr<IAsyncOperation<UserConsentVerificationResult>> frage;
   UserConsentVerificationResult antwort = {};
   if (FAILED(frager->RequestVerificationForWindowAsync(
-          fenster, HStringReference(L"Fuchsbau entsperren").Get(),
+          fenster, HStringReference(titel).Get(),
           IID_PPV_ARGS(&frage))) ||
       !Warten(frage.Get(), &antwort)) {
     return kNein;

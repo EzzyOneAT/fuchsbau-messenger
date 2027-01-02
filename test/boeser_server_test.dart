@@ -1666,6 +1666,65 @@ void main() {
       bericht.zeile('OK  Zwei Geräte: Bilder kommen überall an, Server ist leer');
     });
 
+    // So war es: erst alles von mir, dann alles vom Freund. Und was ich am Handy
+    // schon gelesen hatte, war am PC wieder neu, sogar Bilder.
+    test('PC war aus: Reihenfolge stimmt, Gelesenes bleibt gelesen', () async {
+      final (a, b) = await zweiFreunde();
+      final pc = await koppeln(a);
+      await warte(() => b.krypto.sitzungDa('${a.code}/2'));
+      pc.verbindung.stoppen();
+      await ruhe(); // bis es auch der Server merkt
+
+      Future<void> schreiben(Handy von, Handy an, String text) async {
+        expect(await von.verbindung.nachrichtSenden(an.code, text), isNull);
+        await warte(() => an.chatMit(von).contains(text));
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+
+      for (var i = 1; i <= 3; i++) {
+        await schreiben(b, a, 'Freund $i');
+        await schreiben(a, b, 'ich $i');
+      }
+      final bild = grossesBild(Tresor.zufall(200 * 1000));
+      await b.verbindung.bildSenden(a.code, 'Bild', bild);
+      await warte(() => a.verbindung.chat(b.code).last.anhang?.da ?? false);
+      await b.verbindung.fristSetzen(a.code, Frist.nachLesen);
+      await schreiben(b, a, 'nach dem Lesen');
+
+      // Am Handy alles gelesen und das Bild angesehen.
+      final texte = a.verbindung.chat(b.code).where((n) => n.anhang == null).toList();
+      final foto = a.verbindung.chat(b.code).singleWhere((n) => n.anhang != null);
+      a.verbindung.chatGeoeffnet(b.code);
+      for (final n in texte) {
+        if (!n.eigene) a.verbindung.angezeigt(b.code, n.id);
+      }
+      await warte(() => texte.every(
+          (n) => n.eigene || (a.verbindung.nachricht(b.code, n.id)?.gesehen ?? true)));
+      expect(await a.verbindung.bildAngesehen(b.code, foto.id), isTrue);
+      await b.verbindung.fristSetzen(a.code, Frist.stunden24);
+      await schreiben(b, a, 'noch neu');
+
+      pc.verbindung.starten(pc.konto, pc.krypto);
+      await warte(() => pc.chatMit(b).contains('noch neu'));
+      await ruhe();
+      const reihe = [
+        'Freund 1', 'ich 1', 'Freund 2', 'ich 2', 'Freund 3', 'ich 3', //
+        'nach dem Lesen', 'noch neu',
+      ];
+      expect(pc.chatMit(b), reihe);
+      final liste = pc.verbindung.chat(b.code);
+      expect([for (final n in liste) if (!n.eigene && !n.gesehen) n.text], ['noch neu']);
+      // Der Countdown läuft, seit ich es am Handy gelesen habe.
+      final kurz = liste.firstWhere((n) => n.nachLesen);
+      expect(pc.verbindung.rest(kurz), lessThanOrEqualTo(Frist.nachlesezeit));
+      await warte(() => Directory('${ordner.path}/dateien').listSync().isEmpty);
+
+      // Auch nach einem Neustart.
+      final nachher = Postfach(pc.krypto);
+      expect([for (final n in nachher.chat(b.code)) n.text], reihe);
+      bericht.zeile('OK  Zwei Geräte: PC war aus, Reihenfolge und Gelesenes stimmen');
+    });
+
     test('Beide Freunde haben zwei Geräte', () async {
       final (a, b) = await zweiFreunde();
       final pcA = await koppeln(a);

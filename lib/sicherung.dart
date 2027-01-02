@@ -8,11 +8,13 @@ import 'package:libsignal/libsignal.dart';
 import 'code.dart';
 import 'krypto/tresor.dart';
 import 'modelle.dart';
+import 'sprache.dart';
 
 /// Den Text kann man direkt anzeigen.
 class SicherungsFehler implements Exception {
-  final String text;
-  const SicherungsFehler(this.text);
+  final String _text;
+  const SicherungsFehler(this._text);
+  String get text => tr(_text);
   @override
   String toString() => 'SicherungsFehler: $text';
 }

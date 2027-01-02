@@ -37,12 +37,16 @@ class FilmKamera : KnopfFenster() {
     private val uhr = Handler(Looper.getMainLooper())
     private var problem = "" // steht da, sobald die Kamera wieder laeuft
 
-    override val zweck = "Video aufnehmen"
+    override val zweck = tr("Video aufnehmen", "Record video")
     override val gefragt get() = Filmgeraet.wartet
     override val erlaubnisse = arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
     override val vorlage = CameraDevice.TEMPLATE_RECORD
-    override val ohneErlaubnis = "Ohne die Erlaubnis für Kamera und Mikrofon geht das nicht. " +
-        "Du kannst aber ein fertiges Video schicken."
+    override val ohneErlaubnis = tr(
+        "Ohne die Erlaubnis für Kamera und Mikrofon geht das nicht. Du kannst aber ein " +
+            "fertiges Video schicken.",
+        "This doesn't work without permission to use the camera and microphone. But you can " +
+            "send an existing video.",
+    )
 
     override fun zielBauen(formate: StreamConfigurationMap): Ziel? {
         val groesse = formate.getOutputSizes(MediaRecorder::class.java)
@@ -156,7 +160,7 @@ class FilmKamera : KnopfFenster() {
             aufnahme = neu
             return schliessen()
         }
-        ausloeserZeigen(ROT, "Aufnahme beenden")
+        ausloeserZeigen(ROT, tr("Aufnahme beenden", "Stop recording"))
         bereit()
         ticken()
     }
@@ -164,7 +168,7 @@ class FilmKamera : KnopfFenster() {
     private fun ticken() {
         val s = (aufnahme ?: return).dauer / 1000
         val rest = (HOECHSTENS * 8 / (BITRATE + TON) - s).coerceAtLeast(0)
-        val text = "● ${zeit(s)}   noch etwa ${zeit(rest)}"
+        val text = tr("● ${zeit(s)}   noch etwa ${zeit(rest)}", "● ${zeit(s)}   about ${zeit(rest)} left")
         if (hinweis.text.toString() != text) hinweis.text = text
         uhr.postDelayed(::ticken, 250)
     }
@@ -183,7 +187,7 @@ class FilmKamera : KnopfFenster() {
         aufnahme = null
         uhr.removeCallbacksAndMessages(null)
         sperren()
-        hinweis.text = "Einen Moment …"
+        hinweis.text = tr("Einen Moment …", "One moment …")
         val behalten = !isFinishing
         return {
             val ok = runCatching { a.rekorder.stop() }.isSuccess // dauert etwas
@@ -203,7 +207,10 @@ class FilmKamera : KnopfFenster() {
     private fun wiederVonVorne() {
         if (isFinishing) return
         ausloeserZeigen(WEISS, zweck)
-        problem = "Die Aufnahme hat nicht geklappt. Versuch es noch einmal."
+        problem = tr(
+            "Die Aufnahme hat nicht geklappt. Versuch es noch einmal.",
+            "The recording didn't work. Try again.",
+        )
         starten()
     }
 

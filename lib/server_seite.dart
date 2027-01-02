@@ -4,6 +4,7 @@ import 'farben.dart';
 import 'leitung.dart';
 import 'modelle.dart';
 import 'server_felder.dart';
+import 'sprache.dart';
 
 /// Zeigt den Server des Kontos. Hier kann man ihn auch ändern, zum Beispiel
 /// nach einem Umzug.
@@ -59,7 +60,7 @@ class _ServerSeiteState extends State<ServerSeite> {
       if (mounted) setState(() => _fehler = fehler.text);
     } catch (fehler) {
       debugPrint('Server speichern: ${fehler.runtimeType}');
-      if (mounted) setState(() => _fehler = 'Speichern fehlgeschlagen.');
+      if (mounted) setState(() => _fehler = tr('Speichern fehlgeschlagen.'));
     }
     if (mounted) setState(() => _laedt = false);
   }
@@ -68,7 +69,7 @@ class _ServerSeiteState extends State<ServerSeite> {
   Widget build(BuildContext context) {
     final fehler = _fehler;
     return Scaffold(
-      appBar: AppBar(title: const Text('Server')),
+      appBar: AppBar(title: Text(tr('Server'))),
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -78,9 +79,11 @@ class _ServerSeiteState extends State<ServerSeite> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text(
-                    'Am Server-Code erkennt die App den echten Server. Sie '
-                    'sendet erst etwas, wenn der Code passt.',
+                  Text(
+                    tr(
+                      'Am Server-Code erkennt die App den echten Server. Sie '
+                      'sendet erst etwas, wenn der Code passt.',
+                    ),
                     style: TextStyle(color: Farben.leise),
                   ),
                   const SizedBox(height: 20),
@@ -96,7 +99,7 @@ class _ServerSeiteState extends State<ServerSeite> {
                   const SizedBox(height: 20),
                   FilledButton(
                     onPressed: _laedt ? null : _speichern,
-                    child: Text(_laedt ? 'Prüfe …' : 'Prüfen und speichern'),
+                    child: Text(_laedt ? tr('Prüfe …') : tr('Prüfen und speichern')),
                   ),
                 ],
               ),

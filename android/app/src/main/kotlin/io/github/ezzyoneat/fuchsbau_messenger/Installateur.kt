@@ -88,7 +88,7 @@ object Installateur {
                 }
             } catch (_: IOException) {
                 Handler(context.mainLooper).post {
-                    fehler("Das Update konnte nicht kopiert werden.")
+                    fehler(tr("Das Update konnte nicht kopiert werden.", "The update couldn't be copied."))
                 }
             }
         }.start()
@@ -116,8 +116,14 @@ object Installateur {
             }
             PackageInstaller.STATUS_FAILURE_CONFLICT,
             PackageInstaller.STATUS_FAILURE_INCOMPATIBLE,
-            -> fehler("Android lehnt das Update ab: Es hat einen anderen App-Schlüssel.")
-            else -> fehler("Die Installation hat nicht geklappt (Fehler $stand).")
+            -> fehler(tr(
+                "Android lehnt das Update ab: Es hat einen anderen App-Schlüssel.",
+                "Android rejects the update: It has a different app key.",
+            ))
+            else -> fehler(tr(
+                "Die Installation hat nicht geklappt (Fehler $stand).",
+                "The installation didn't work (error $stand).",
+            ))
         }
     }
 

@@ -3,12 +3,14 @@ import 'dart:typed_data';
 
 import 'farbprofil.dart';
 import 'packen.dart';
+import 'sprache.dart';
 
 /// Das Bild kann nicht verschickt oder angezeigt werden. Den Text kann man
 /// direkt anzeigen.
 class BildFehler implements Exception {
-  final String text;
-  const BildFehler(this.text);
+  final String _text;
+  const BildFehler(this._text);
+  String get text => tr(_text);
   @override
   String toString() => 'BildFehler: $text';
 }

@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "resource.h"
+#include "utils.h"
 
 using Microsoft::WRL::Callback;
 using Microsoft::WRL::ComPtr;
@@ -24,6 +25,14 @@ constexpr wchar_t kEigenes[] =
     L"https://io.github.ezzyoneat.fuchsbau-messenger/film";
 constexpr UINT kKaputt = WM_APP + 1;
 constexpr int64_t kStueck = 1024 * 1024;
+
+const char* OhneWebView() {
+  return Tr(
+      "Das Video kann nicht abgespielt werden. Fehlt auf diesem PC vielleicht "
+      "\"WebView2\" von Microsoft?",
+      "The video can't be played. Is \"WebView2\" from Microsoft missing on "
+      "this PC?");
+}
 
 }  // namespace
 
@@ -52,8 +61,7 @@ Video::Video(flutter::BinaryMessenger* bote, HWND haupt) : haupt_(haupt) {
         danach->Success();
       } else {
         danach->Error("webview2",
-                      "Das Video kann nicht abgespielt werden. Fehlt auf diesem "
-                      "PC vielleicht \"WebView2\" von Microsoft?");
+                      OhneWebView());
       }
     });
   });
@@ -67,8 +75,7 @@ void Video::Oeffnen(const std::string& seite, Eigenes eigenes) {
   Starten(seite, [this](bool gut) {
     if (!gut && eigenes_) {
       std::exchange(eigenes_, std::nullopt)
-          ->zu("Das Video kann nicht abgespielt werden. Fehlt auf diesem PC "
-               "vielleicht \"WebView2\" von Microsoft?");
+          ->zu(OhneWebView());
     }
   });
 }

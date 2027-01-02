@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'dateien.dart';
 import 'nachricht.dart';
 import 'postfach.dart';
+import 'sprache.dart';
 
 class _Hochladen {
   _Hochladen(Umschlag erster) : umschlaege = [erster];
@@ -186,7 +187,7 @@ class Uebertragung {
       await _postfach.anhangVerwerfen(
         r.chat,
         id,
-        'Ein Anhang war ungültig und wurde verworfen.',
+        tr('Ein Anhang war ungültig und wurde verworfen.'),
       );
       _herunterladenBeenden(r);
       return;
@@ -212,7 +213,7 @@ class Uebertragung {
     await _postfach.anhangVerwerfen(
       r.chat,
       id,
-      'Ein Anhang ist nicht mehr am Server.',
+      tr('Ein Anhang ist nicht mehr am Server.'),
     );
     _herunterladenBeenden(r);
   }

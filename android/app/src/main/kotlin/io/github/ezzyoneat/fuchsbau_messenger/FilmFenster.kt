@@ -98,7 +98,7 @@ class FilmFenster : Activity(), SurfaceHolder.Callback, MediaController.MediaPla
                 Button(this@FilmFenster).apply {
                     text = "✕"
                     textSize = 20f
-                    contentDescription = "Schließen"
+                    contentDescription = tr("Schließen", "Close")
                     setTextColor(0xFFFFFFFF.toInt())
                     setBackgroundColor(0x66000000)
                     setOnClickListener { finish() }
@@ -300,7 +300,10 @@ class FilmFenster : Activity(), SurfaceHolder.Callback, MediaController.MediaPla
     override fun getAudioSessionId() = 0
 
     companion object {
-        private const val GEHT_NICHT = "Dieses Gerät kann das Video nicht abspielen."
+        private val GEHT_NICHT get() = tr(
+            "Dieses Gerät kann das Video nicht abspielen.",
+            "This device can't play the video.",
+        )
         private const val BILD_FEHLER = 804 // MEDIA_INFO_PLAY_VIDEO_ERROR, in Android versteckt
         private const val GEDULD = 10_000L
         private var jetzt: FilmFenster? = null

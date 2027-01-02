@@ -72,7 +72,10 @@ object Ton {
         val fenster = Melder.fenster
         if (fenster == null) {
             // Ohne sichtbare App wird niemals aufgenommen.
-            antwort.error("fenster", "Die App ist nicht im Vordergrund.", null)
+            antwort.error("fenster", tr(
+                "Die App ist nicht im Vordergrund.",
+                "The app is not in the foreground.",
+            ), null)
         } else if (erlaubt(fenster)) {
             dann()
         } else {
@@ -91,8 +94,12 @@ object Ton {
         } else {
             antwort.error(
                 "erlaubnis",
-                "Ohne Erlaubnis für das Mikrofon geht das nicht. Du kannst sie in " +
-                    "den Android-Einstellungen geben.",
+                tr(
+                    "Ohne Erlaubnis für das Mikrofon geht das nicht. Du kannst sie in den " +
+                        "Android-Einstellungen geben.",
+                    "This doesn't work without permission to use the microphone. You can " +
+                        "grant it in the Android settings.",
+                ),
                 null,
             )
         }
@@ -105,7 +112,10 @@ object Ton {
             aufnahme = Aufnahme()
             antwort.success(null)
         } catch (_: IllegalStateException) {
-            antwort.error("mikrofon", "Das Mikrofon ist gerade nicht verfügbar.", null)
+            antwort.error("mikrofon", tr(
+                "Das Mikrofon ist gerade nicht verfügbar.",
+                "The microphone isn't available right now.",
+            ), null)
         }
     }
 }

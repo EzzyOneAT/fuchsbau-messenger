@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fuchsbau_messenger/sprache.dart';
 import 'package:fuchsbau_messenger/update.dart';
 import 'package:fuchsbau_messenger/version.dart';
 import 'package:libsignal/libsignal.dart';
@@ -30,6 +31,27 @@ void main() {
     expect((d.nummer, d.name, d.neues), (12, '1.2.0', 'Schöner „Fuchs“'));
     expect(d.dateien['windows']!.groesse, 2000);
     expect(d.dateien['android']!.sha256, 'abc');
+  });
+
+  test('Was neu ist, steht auf Deutsch und Englisch drin', () {
+    addTearDown(() => spracheWechseln(Sprache.deutsch, 'de'));
+    String text(UpdateAngaben a) =>
+        UpdateAngaben.pruefen(a.unterschreiben(geheim), schluessel)!.text;
+    const beides = UpdateAngaben(12, '1.2.0', 'Neu', {}, neuesEnglisch: 'New');
+    expect(text(beides), 'Neu');
+    spracheWechseln(Sprache.englisch, 'de');
+    expect(text(beides), 'New');
+    expect(text(angaben), 'Schöner „Fuchs“'); // besser als gar nichts
+    // Versionen vor 0.14.0 kannten das Feld noch nicht.
+    final alt = jsonDecode(angaben.unterschreiben(geheim)['angaben']!) as Map
+      ..remove('neues_englisch');
+    final paket = {
+      'angaben': jsonEncode(alt),
+      'unterschrift': base64Encode(geheim.sign(
+        message: utf8.encode('Fuchsbau-Update-1\n${jsonEncode(alt)}'),
+      )),
+    };
+    expect(UpdateAngaben.pruefen(paket, schluessel)!.neuesEnglisch, '');
   });
 
   test('Gefälschte Angaben werden abgelehnt', () {

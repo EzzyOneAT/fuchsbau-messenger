@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'bausteine.dart';
+import 'sprache.dart';
 import 'verbindung.dart';
 
 /// Was man mit einem Kontakt tun kann, vom Chat und von der Hauptseite aus.
@@ -14,10 +15,12 @@ Future<bool> kontaktLoeschen(
 ) async {
   final ja = await nachfragen(
     context,
-    '$name löschen?',
-    'Ihr verschwindet beide aus der Liste des anderen, '
-        'und der Chat wird gelöscht.',
-    'Löschen',
+    tr('{1} löschen?', [name]),
+    tr(
+      'Ihr verschwindet beide aus der Liste des anderen, '
+      'und der Chat wird gelöscht.',
+    ),
+    tr('Löschen'),
   );
   if (ja) verbindung.entfernen(code);
   return ja;
@@ -31,12 +34,15 @@ Future<bool> kontaktBlockieren(
 ) async {
   final ja = await nachfragen(
     context,
-    '$name blockieren?',
-    '$name kann dir nicht mehr schreiben und sieht dich nur noch als offline. '
-        'Eine Meldung darüber gibt es nicht. In gemeinsamen Gruppen lest ihr '
-        'euch weiterhin.\n\n'
-        'Aufheben: Einstellungen → Blockierte Kontakte',
-    'Blockieren',
+    tr('{1} blockieren?', [name]),
+    tr(
+      '{1} kann dir nicht mehr schreiben und sieht dich nur noch als offline. '
+      'Eine Meldung darüber gibt es nicht. In gemeinsamen Gruppen lest ihr '
+      'euch weiterhin.\n\n'
+      'Aufheben: Einstellungen → Blockierte Kontakte',
+      [name],
+    ),
+    tr('Blockieren'),
   );
   if (ja) await verbindung.blockieren(code, name);
   return ja;
@@ -63,13 +69,13 @@ Future<void> kontaktMenue(
           ),
           ListTile(
             leading: const Icon(Icons.block),
-            title: const Text('Blockieren'),
+            title: Text(tr('Blockieren')),
             onTap: () => Navigator.pop(blatt, kontaktBlockieren),
           ),
           if (istKontakt)
             ListTile(
               leading: const Icon(Icons.delete_outline),
-              title: const Text('Kontakt löschen'),
+              title: Text(tr('Kontakt löschen')),
               onTap: () => Navigator.pop(blatt, kontaktLoeschen),
             ),
         ],

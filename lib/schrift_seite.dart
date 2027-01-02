@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'bausteine.dart';
 import 'farben.dart';
 import 'schrift.dart';
+import 'sprache.dart';
 import 'verbindung.dart';
 
 /// Schriftgröße mit Vorschau. Beim Loslassen gilt sie für die ganze App.
@@ -21,7 +22,7 @@ class _SchriftSeiteState extends State<SchriftSeite> {
   Widget build(BuildContext context) {
     final geraet = MediaQueryData.fromView(View.of(context)).textScaler;
     return Scaffold(
-      appBar: AppBar(title: const Text('Schriftgröße')),
+      appBar: AppBar(title: Text(tr('Schriftgröße'))),
       // Der Regler bleibt unten stehen, sonst rutscht er beim Ziehen weg.
       body: SafeArea(
         child: Column(
@@ -35,8 +36,8 @@ class _SchriftSeiteState extends State<SchriftSeite> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Musterblase('Kannst du das gut lesen?', Farben.fremdeBlase),
-                      Musterblase('Ja, so passt es!', Farben.eigeneBlase, rechts: true),
+                      Musterblase(tr('Kannst du das gut lesen?'), Farben.fremdeBlase),
+                      Musterblase(tr('Ja, so passt es!'), Farben.eigeneBlase, rechts: true),
                     ],
                   ),
                 ),
@@ -57,8 +58,8 @@ class _SchriftSeiteState extends State<SchriftSeite> {
                         setState(() => _wahl = Schrift.values[wert.round()]),
                     onChangeEnd: (_) => widget.verbindung.schriftSetzen(_wahl),
                   ),
-                  const Text(
-                    'Gilt nur auf diesem Gerät.',
+                  Text(
+                    tr('Gilt nur auf diesem Gerät.'),
                     style: TextStyle(color: Farben.leise),
                   ),
                 ],

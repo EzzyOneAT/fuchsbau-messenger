@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 
 import 'farben.dart';
+import 'sprache.dart';
 
 /// Kleine Bausteine, die auf mehreren Seiten vorkommen.
 
@@ -27,7 +28,7 @@ Future<bool> nachfragen(
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(dialog, false),
-          child: const Text('Abbrechen'),
+          child: Text(tr('Abbrechen')),
         ),
         FilledButton(
           onPressed: () => Navigator.pop(dialog, true),

@@ -8,6 +8,7 @@ import 'koppelung.dart';
 import 'modelle.dart';
 import 'scanner.dart';
 import 'sperre.dart';
+import 'sprache.dart';
 import 'verbindung.dart';
 
 /// Koppelt am ersten Gerät ein zweites und meldet es wieder ab.
@@ -37,7 +38,7 @@ class _ZweitesGeraetSeiteState extends State<ZweitesGeraetSeite> {
 
   Future<void> _scannen() async {
     final passwort =
-        await Scanner.scannen('Zweites Gerät scannen', Koppelung.qrLesen);
+        await Scanner.scannen(tr('Zweites Gerät scannen'), Koppelung.qrLesen);
     if (passwort == null || !mounted) return;
     _feld.text = passwort;
     await _koppeln();
@@ -47,7 +48,7 @@ class _ZweitesGeraetSeiteState extends State<ZweitesGeraetSeite> {
     final passwort = Koppelung.passwortLesen(_feld.text);
     if (_laeuft) return;
     if (passwort == null) {
-      setState(() => _fehler = 'Der Code hat 24 Zeichen in 6 Blöcken.');
+      setState(() => _fehler = tr('Der Code hat 24 Zeichen in 6 Blöcken.'));
       return;
     }
     setState(() {
@@ -57,11 +58,13 @@ class _ZweitesGeraetSeiteState extends State<ZweitesGeraetSeite> {
     // Wer den Code eines Fremden eingibt, gibt ihm sein ganzes Konto.
     final ja = await nachfragen(
       context,
-      'Ist das DEIN Gerät?',
-      'Das Gerät mit diesem Code kann danach alle deine Nachrichten lesen und '
-          'in deinem Namen schreiben. Hat dir jemand den Code geschickt? Dann '
-          'ist es ein Betrug. Brich ab.',
-      'Mein Gerät',
+      tr('Ist das DEIN Gerät?'),
+      tr(
+        'Das Gerät mit diesem Code kann danach alle deine Nachrichten lesen und '
+        'in deinem Namen schreiben. Hat dir jemand den Code geschickt? Dann '
+        'ist es ein Betrug. Brich ab.',
+      ),
+      tr('Mein Gerät'),
     );
     final darf = ja && await Sperre.fragen() != Entsperrt.nein;
     final da = darf && await widget.verbindung.koppeln(passwort);
@@ -75,18 +78,18 @@ class _ZweitesGeraetSeiteState extends State<ZweitesGeraetSeite> {
   Future<void> _abmelden() async {
     final ja = await nachfragen(
       context,
-      'Zweites Gerät abmelden?',
-      'Dort werden dein Konto und alle Chats gelöscht. Hier bleibt alles.',
-      'Abmelden',
+      tr('Zweites Gerät abmelden?'),
+      tr('Dort werden dein Konto und alle Chats gelöscht. Hier bleibt alles.'),
+      tr('Abmelden'),
     );
     if (!ja || !mounted || widget.verbindung.geraetAbmelden()) return;
-    setState(() => _fehler = 'Gerade keine Verbindung zum Server.');
+    setState(() => _fehler = tr('Gerade keine Verbindung zum Server.'));
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Zweites Gerät')),
+      appBar: AppBar(title: Text(tr('Zweites Gerät'))),
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -117,35 +120,43 @@ class _ZweitesGeraetSeiteState extends State<ZweitesGeraetSeite> {
         if (widget.verbindung.zuZweit) ...[
           const Icon(Icons.check_circle, color: Farben.minze, size: 40),
           const SizedBox(height: 12),
-          const Text(
-            'Dein zweites Gerät ist gekoppelt. Neue Nachrichten kommen auf '
-            'beiden an.',
+          Text(
+            tr(
+              'Dein zweites Gerät ist gekoppelt. Neue Nachrichten kommen auf '
+              'beiden an.',
+            ),
             textAlign: TextAlign.center,
           ),
         ] else
-          const Text(
-            'Achtung: An deinem Konto hängt ein zweites Gerät, das du hier '
-            'nicht gekoppelt hast. Melde es ab.',
+          Text(
+            tr(
+              'Achtung: An deinem Konto hängt ein zweites Gerät, das du hier '
+              'nicht gekoppelt hast. Melde es ab.',
+            ),
             style: TextStyle(color: Farben.warnung),
           ),
         const SizedBox(height: 24),
-        const Text(
-          'Hast du es verloren, melde es sofort ab. Wurde es geknackt, hilft '
-          'nur ein neues Konto: Dein geheimer Schlüssel liegt auf beiden '
-          'Geräten.',
+        Text(
+          tr(
+            'Hast du es verloren, melde es sofort ab. Wurde es geknackt, hilft '
+            'nur ein neues Konto: Dein geheimer Schlüssel liegt auf beiden '
+            'Geräten.',
+          ),
           style: TextStyle(color: Farben.leise),
         ),
         const SizedBox(height: 24),
         OutlinedButton(
           onPressed: _abmelden,
-          child: const Text('Zweites Gerät abmelden'),
+          child: Text(tr('Zweites Gerät abmelden')),
         ),
       ];
 
   List<Widget> _nochKeins() => [
-        const Text(
-          '1. Öffne die App auf deinem anderen Gerät, und tippe dort auf „Mit '
-          'meinem Handy koppeln“. Gib das hier ein:',
+        Text(
+          tr(
+            '1. Öffne die App auf deinem anderen Gerät, und tippe dort auf „Mit '
+            'meinem Handy koppeln“. Gib das hier ein:',
+          ),
         ),
         const SizedBox(height: 12),
         SelectableText(
@@ -156,14 +167,14 @@ class _ZweitesGeraetSeiteState extends State<ZweitesGeraetSeite> {
         ),
         const SizedBox(height: 24),
         Text(Platform.isAndroid
-            ? '2. Scanne den Code, der dort erscheint, oder tippe ihn ab.'
-            : '2. Tippe den Code ab, der dort erscheint.'),
+            ? tr('2. Scanne den Code, der dort erscheint, oder tippe ihn ab.')
+            : tr('2. Tippe den Code ab, der dort erscheint.')),
         if (Platform.isAndroid) ...[
           const SizedBox(height: 12),
           FilledButton.icon(
             onPressed: _laeuft ? null : _scannen,
             icon: const Icon(Icons.qr_code_scanner),
-            label: const Text('Code scannen'),
+            label: Text(tr('Code scannen')),
           ),
         ],
         const SizedBox(height: 12),
@@ -173,21 +184,23 @@ class _ZweitesGeraetSeiteState extends State<ZweitesGeraetSeite> {
           enableSuggestions: false,
           textCapitalization: TextCapitalization.characters,
           maxLines: 2,
-          decoration: const InputDecoration(
-            labelText: 'Code vom anderen Gerät',
-            helperText: 'Kleinbuchstaben und fehlende Striche sind egal.',
+          decoration: InputDecoration(
+            labelText: tr('Code vom anderen Gerät'),
+            helperText: tr('Kleinbuchstaben und fehlende Striche sind egal.'),
           ),
         ),
         const SizedBox(height: 12),
         OutlinedButton(
           onPressed: _laeuft ? null : _koppeln,
-          child: Text(_laeuft ? 'Einen Moment …' : 'Koppeln'),
+          child: Text(_laeuft ? tr('Einen Moment …') : tr('Koppeln')),
         ),
         const SizedBox(height: 24),
-        const Text(
-          'Das andere Gerät bekommt auch die Chats der letzten 24 Stunden. '
-          'Deine Freunde brauchen dafür die neueste Version der App, sonst '
-          'kommen ihre Nachrichten nur hier an.',
+        Text(
+          tr(
+            'Das andere Gerät bekommt auch die Chats der letzten 24 Stunden. '
+            'Deine Freunde brauchen dafür die neueste Version der App, sonst '
+            'kommen ihre Nachrichten nur hier an.',
+          ),
           style: TextStyle(color: Farben.leise),
         ),
       ];

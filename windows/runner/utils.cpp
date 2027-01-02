@@ -7,6 +7,9 @@
 
 #include <iostream>
 
+bool englisch =
+    PRIMARYLANGID(::GetUserDefaultUILanguage()) != LANG_GERMAN;
+
 void CreateAndAttachConsole() {
   if (::AllocConsole()) {
     FILE *unused;

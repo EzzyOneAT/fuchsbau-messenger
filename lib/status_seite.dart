@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'farben.dart';
+import 'sprache.dart';
 import 'status.dart';
 import 'verbindung.dart';
 
@@ -18,11 +19,13 @@ class _StatusSeiteState extends State<StatusSeite> {
   late final _text = TextEditingController(text: _alt.text);
   late Lage _lage = _alt.lage;
 
-  static const _erklaerung = {
-    Lage.da: 'Du bist ansprechbar.',
-    Lage.abwesend: 'Du bist gerade nicht am Gerät.',
-    Lage.nichtStoeren: 'Bei dir meldet die App dann keine neuen Nachrichten. '
-        'Ankommen tun sie trotzdem.',
+  static Map<Lage, String> get _erklaerung => {
+    Lage.da: tr('Du bist ansprechbar.'),
+    Lage.abwesend: tr('Du bist gerade nicht am Gerät.'),
+    Lage.nichtStoeren: tr(
+      'Bei dir meldet die App dann keine neuen Nachrichten. '
+      'Ankommen tun sie trotzdem.',
+    ),
   };
 
   @override
@@ -39,7 +42,7 @@ class _StatusSeiteState extends State<StatusSeite> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Status')),
+      appBar: AppBar(title: Text(tr('Status'))),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.symmetric(vertical: 12),
@@ -67,18 +70,20 @@ class _StatusSeiteState extends State<StatusSeite> {
                 maxLength: Status.maxText,
                 textCapitalization: TextCapitalization.sentences,
                 onSubmitted: (_) => _speichern(),
-                decoration: const InputDecoration(
-                  labelText: 'Eigener Text (muss nicht sein)',
-                  hintText: 'Bin im Kino',
+                decoration: InputDecoration(
+                  labelText: tr('Eigener Text (muss nicht sein)'),
+                  hintText: tr('Bin im Kino'),
                 ),
               ),
             ),
-            const Padding(
+            Padding(
               padding: EdgeInsets.symmetric(horizontal: 16),
               child: Text(
-                'Das sehen nur deine Kontakte. Es geht verschlüsselt an ihre '
-                'Geräte und bleibt, bis du es änderst. Der Text steht dort '
-                'auch, wenn du offline bist.',
+                tr(
+                  'Das sehen nur deine Kontakte. Es geht verschlüsselt an ihre '
+                  'Geräte und bleibt, bis du es änderst. Der Text steht dort '
+                  'auch, wenn du offline bist.',
+                ),
                 style: TextStyle(color: Farben.leise),
               ),
             ),
@@ -86,7 +91,7 @@ class _StatusSeiteState extends State<StatusSeite> {
               padding: const EdgeInsets.fromLTRB(16, 24, 16, 16),
               child: FilledButton(
                 onPressed: _speichern,
-                child: const Text('Speichern'),
+                child: Text(tr('Speichern')),
               ),
             ),
           ],

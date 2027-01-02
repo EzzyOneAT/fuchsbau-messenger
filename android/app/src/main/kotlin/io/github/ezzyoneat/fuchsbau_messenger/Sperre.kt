@@ -16,7 +16,7 @@ import io.flutter.plugin.common.MethodChannel
  */
 object Sperre {
     const val FRAGE = 4
-    private const val TITEL = "Fuchsbau entsperren"
+    private val TITEL get() = tr("Fuchsbau entsperren", "Unlock Fuchsbau")
 
     private var frage: MethodChannel.Result? = null
     private var abbruch: CancellationSignal? = null

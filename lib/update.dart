@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'package:libsignal/libsignal.dart';
 
+import 'sprache.dart';
+
 /// Eine Datei zum Herunterladen, für Android oder für Windows.
 class UpdateDatei {
   final int groesse;
@@ -19,9 +21,20 @@ class UpdateAngaben {
   final int nummer;
   final String name;
   final String neues;
+  final String neuesEnglisch; // leer bei Versionen vor 0.14.0
   final Map<String, UpdateDatei> dateien; // „android“ und „windows“
 
-  const UpdateAngaben(this.nummer, this.name, this.neues, this.dateien);
+  const UpdateAngaben(
+    this.nummer,
+    this.name,
+    this.neues,
+    this.dateien, {
+    this.neuesEnglisch = '',
+  });
+
+  /// Was neu ist, in der Sprache der App.
+  String get text =>
+      aufEnglisch && neuesEnglisch.isNotEmpty ? neuesEnglisch : neues;
 
   // Damit eine Unterschrift für etwas anderes hier niemals gilt.
   static Uint8List _nachricht(String text) =>
@@ -34,6 +47,7 @@ class UpdateAngaben {
       'nummer': nummer,
       'name': name,
       'neues': neues,
+      'neues_englisch': neuesEnglisch,
       'dateien': dateien.map(
         (geraet, d) => MapEntry(geraet, {'groesse': d.groesse, 'sha256': d.sha256}),
       ),
@@ -70,6 +84,7 @@ class UpdateAngaben {
         d['name'] as String,
         d['neues'] as String,
         dateien,
+        neuesEnglisch: d['neues_englisch'] as String? ?? '',
       );
     } catch (_) {
       return null; // kaputte Angaben oder LibSignalException

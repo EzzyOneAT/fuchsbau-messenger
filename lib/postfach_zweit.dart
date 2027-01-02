@@ -6,6 +6,9 @@ extension ZweitesGeraet on Postfach {
   static const _gekoppelt = 'geraet/gekoppelt';
   static const _zuletzt = 'geraet/zuletzt';
 
+  /// Am anderen Gerät gelesen, aber die Nachricht ist hier noch nicht da.
+  static const _vorab = 'gelesen/';
+
   /// So lange kann nichts verloren gehen, denn der Server hebt alles 24 Stunden
   /// auf. Danach fragt ein Gerät das andere nach dem neuesten Stand.
   static const _luecke = Duration(hours: 20);
@@ -113,6 +116,7 @@ extension ZweitesGeraet on Postfach {
         return _dortGesehen(
           inhalt['chat'] as String,
           Set<String>.from(inhalt['ids'] as List),
+          _vergangen(inhalt['zeit']),
         );
       case 'stand':
         final weg = abgleich.uebernehmen(inhalt['daten'] as Map<String, dynamic>);
@@ -182,11 +186,6 @@ extension ZweitesGeraet on Postfach {
     return () {
       for (final (ort, n) in neue) {
         _merken(ort, n);
-        // Was ich dort früher geschrieben habe, steht auch hier weiter oben.
-        _chats[ort]!.sort((a, b) {
-          final zeit = a.zeit.compareTo(b.zeit);
-          return zeit != 0 ? zeit : a.nr.compareTo(b.nr);
-        });
       }
     };
   }
@@ -213,8 +212,18 @@ extension ZweitesGeraet on Postfach {
 
   /// Am anderen Gerät gelesen: Hier zählt es nicht mehr als neu, und der
   /// Countdown läuft auch hier. Ein Bild verschwindet sofort.
-  void Function() _dortGesehen(String ort, Set<String> ids) {
-    final neue = _alsGesehen(ort, ids);
+  void Function() _dortGesehen(String ort, Set<String> ids, DateTime wann) {
+    if (ort.contains('/')) throw const FormatException('chat');
+    for (final id in ids) {
+      if (!Postfach._idMuster.hasMatch(id)) throw const FormatException('id');
+      if (_tresor.lesen(Postfach._name(ort, id)) != null) continue;
+      // War dieses Gerät aus, kommt das hier vor der Nachricht selbst an.
+      _tresor.schreiben(
+        '$_vorab$ort/$id',
+        utf8.encode('${wann.millisecondsSinceEpoch}'),
+      );
+    }
+    final neue = _alsGesehen(ort, ids, wann);
     final bilder = {for (final n in neue) if (n.anhang is Bild) n.id};
     for (final n in neue) {
       _tresor.schreiben(
@@ -232,5 +241,44 @@ extension ZweitesGeraet on Postfach {
         dateien.loeschen(ort, id);
       }
     };
+  }
+
+  /// Stimmt die Uhr dort nicht, gilt meine.
+  DateTime _vergangen(Object? ms) {
+    final jetzt = _jetzt;
+    if (ms is! int) return jetzt; // von einer älteren Version
+    final wann = DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
+    return wann.isAfter(jetzt) ? jetzt : wann;
+  }
+
+  /// Habe ich das schon am anderen Gerät gelesen? Dann läuft der Countdown
+  /// seit damals. null = Hier gibt es nichts mehr zu zeigen.
+  Nachricht? _vorabGelesen(String chat, Nachricht n) {
+    final name = '$_vorab$chat/${n.id}';
+    final wann = _tresor.lesen(name);
+    if (wann == null) return n;
+    _tresor.schreiben(name, null);
+    if (n.anhang is Bild) {
+      unnoetig.add((n.quelle ?? n.von ?? chat, n.id));
+      return null;
+    }
+    final neu = Postfach._gelesen(n, _vergangen(int.parse(utf8.decode(wann))));
+    return neu.ablauf.isAfter(_jetzt) ? neu : null;
+  }
+
+  /// Nach 24 Stunden kommt auch die Nachricht dazu nicht mehr.
+  Future<void> _vorabAufraeumen() async {
+    final alt = [
+      for (final name in _tresor.namen(_vorab))
+        if (_vergangen(int.parse(utf8.decode(_tresor.lesen(name)!)))
+            .isBefore(_jetzt.subtract(Frist.laengste)))
+          name,
+    ];
+    if (alt.isEmpty) return;
+    await _tresor.transaktion(() async {
+      for (final name in alt) {
+        _tresor.schreiben(name, null);
+      }
+    });
   }
 }

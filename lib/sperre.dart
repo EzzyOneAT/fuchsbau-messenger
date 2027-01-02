@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'bausteine.dart';
 import 'farben.dart';
+import 'sprache.dart';
 
 /// Was das Gerät geantwortet hat.
 enum Entsperrt {
@@ -140,14 +141,14 @@ class SperreSeite extends StatelessWidget {
               children: [
                 const Fuchs(breite: 120),
                 const SizedBox(height: 24),
-                const Text(
-                  'Der Fuchsbau ist gesperrt',
+                Text(
+                  tr('Der Fuchsbau ist gesperrt'),
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
                 ),
                 const SizedBox(height: 8),
-                const Text(
-                  'Nachrichten kommen trotzdem weiter an.',
+                Text(
+                  tr('Nachrichten kommen trotzdem weiter an.'),
                   textAlign: TextAlign.center,
                   style: TextStyle(color: Farben.leise),
                 ),
@@ -155,7 +156,7 @@ class SperreSeite extends StatelessWidget {
                 FilledButton.icon(
                   onPressed: onEntsperren,
                   icon: const Icon(Icons.lock_open),
-                  label: const Text('Entsperren'),
+                  label: Text(tr('Entsperren')),
                 ),
               ],
             ),

@@ -16,10 +16,15 @@ import android.os.Handler
  * andere Apps und Cloud-Sicherungen bekommen es nie zu sehen.
  */
 class FotoFenster : KnopfFenster() {
-    override val zweck = "Foto aufnehmen"
+    override val zweck = tr("Foto aufnehmen", "Take photo")
     override val gefragt get() = Bildwahl.wartet
     override val ohneErlaubnis =
-        "Ohne die Erlaubnis für die Kamera geht das nicht. Du kannst aber ein fertiges Bild schicken."
+        tr(
+            "Ohne die Erlaubnis für die Kamera geht das nicht. Du kannst aber ein fertiges " +
+                "Bild schicken.",
+            "This doesn't work without permission to use the camera. But you can send an " +
+                "existing picture.",
+        )
 
     override fun zielBauen(formate: StreamConfigurationMap): Ziel? =
         formate.getOutputSizes(ImageFormat.JPEG)
@@ -50,7 +55,10 @@ class FotoFenster : KnopfFenster() {
                     ) {
                         if (sitzung !== s) return
                         bereit()
-                        hinweis.text = "Das hat nicht geklappt. Versuch es noch einmal."
+                        hinweis.text = tr(
+                            "Das hat nicht geklappt. Versuch es noch einmal.",
+                            "That didn't work. Try again.",
+                        )
                     }
                 },
                 Handler(mainLooper),

@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'sprache.dart';
 import 'update.dart';
 import 'update_schluessel.dart';
 import 'version.dart';
@@ -109,7 +110,9 @@ class Updater {
       _bitten();
       _geaendert();
     } on FileSystemException {
-      _abbrechen('Das Update kann nicht gespeichert werden. Ist genug Platz frei?');
+      _abbrechen(tr(
+        'Das Update kann nicht gespeichert werden. Ist genug Platz frei?',
+      ));
     }
   }
 
@@ -132,7 +135,9 @@ class Updater {
     try {
       await (await _teil()).writeAsBytes(daten, mode: FileMode.append);
     } on FileSystemException {
-      return _abbrechen('Das Update kann nicht gespeichert werden. Ist genug Platz frei?');
+      return _abbrechen(tr(
+        'Das Update kann nicht gespeichert werden. Ist genug Platz frei?',
+      ));
     }
     _naechstes++;
     fortschritt = (_naechstes * _stueck / datei.groesse).clamp(0, 1);
@@ -150,7 +155,9 @@ class Updater {
     final summe = await sha256.bind(teil.openRead()).first;
     if (base64Encode(summe.bytes) != erwartet) {
       await teil.delete();
-      return _abbrechen('Das Update war beschädigt oder gefälscht und wurde gelöscht.');
+      return _abbrechen(tr(
+        'Das Update war beschädigt oder gefälscht und wurde gelöscht.',
+      ));
     }
     fortschritt = null;
     _gewollt = false;
@@ -169,13 +176,13 @@ class Updater {
           ? '$_blockiert\n${fehler.message ?? ''}'.trim()
           : fehler.message;
     } on IOException {
-      problem = 'Die Installation hat nicht geklappt.';
+      problem = tr('Die Installation hat nicht geklappt.');
     }
     _geaendert();
   }
 
   /// Der Server hat diese Version nicht (mehr).
-  void weg() => _abbrechen('Das Update ist gerade nicht verfügbar.');
+  void weg() => _abbrechen(tr('Das Update ist gerade nicht verfügbar.'));
 
   void _abbrechen(String grund) {
     fortschritt = null;
@@ -188,13 +195,13 @@ class Updater {
   // Installieren
   // ---------------------------------------------------------------
 
-  static const _blockiert =
+  static String get _blockiert => tr(
       'Das Update wurde nicht installiert. Hast du nicht selbst abgebrochen, '
       'hat dein Handy es verhindert:\n'
       '• Samsung: Einstellungen → Sicherheit und Datenschutz → Automatische '
       'Sperre kurz ausschalten, dann noch einmal.\n'
       '• Fragt Google Play Protect: „Weitere Details“ antippen und trotzdem '
-      'installieren.';
+      'installieren.');
 
   /// Android fragt noch einmal nach und prüft selbst, ob das Update denselben
   /// App-Schlüssel hat.
@@ -214,7 +221,9 @@ class Updater {
       if (!await erlaubt()) {
         throw PlatformException(
           code: 'update',
-          message: 'Ohne diese Erlaubnis kann Fuchsbau sich nicht aktualisieren.',
+          message: tr(
+            'Ohne diese Erlaubnis kann Fuchsbau sich nicht aktualisieren.',
+          ),
         );
       }
     }

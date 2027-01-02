@@ -11,10 +11,24 @@ import android.os.IBinder
  * bestehen bleibt. Android verlangt dafuer eine dauerhafte Meldung.
  */
 class VerbindungsDienst : Service() {
+    override fun onCreate() {
+        super.onCreate()
+        laeuft = true
+        Sprache.laden(this)
+    }
+
+    override fun onDestroy() {
+        laeuft = false
+        super.onDestroy()
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val meldung = Melder.bauen(this, Melder.KANAL_DIENST)
-            .setContentTitle("Fuchsbau wacht")
-            .setContentText("Verbunden, um neue Nachrichten zu melden")
+            .setContentTitle(tr("Fuchsbau wacht", "Fuchsbau is on watch"))
+            .setContentText(tr(
+                "Verbunden, um neue Nachrichten zu melden",
+                "Connected to notify you about new messages",
+            ))
             .setOngoing(true)
             .build()
         try {
@@ -34,4 +48,9 @@ class VerbindungsDienst : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    companion object {
+        var laeuft = false
+            private set
+    }
 }

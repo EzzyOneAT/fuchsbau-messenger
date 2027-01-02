@@ -17,6 +17,7 @@ import 'mp4.dart';
 import 'nachricht.dart';
 import 'profilbilder.dart';
 import 'quelle.dart';
+import 'sprache.dart';
 import 'status.dart';
 import 'stickersammlung.dart';
 import 'verteiler.dart';
@@ -103,11 +104,11 @@ class Postfach {
         dateien = Dateien(krypto.tresor.dateiOrdner) {
     for (final name in _tresor.namen('chat/')) {
       final teile = name.split('/');
-      _merken(teile[1], Nachricht.ausJson(_json(name)));
+      final n = Nachricht.ausJson(_json(name));
+      _chats.putIfAbsent(teile[1], () => []).add(n);
+      _countdown(teile[1], n);
     }
-    for (final liste in _chats.values) {
-      liste.sort((a, b) => a.nr.compareTo(b.nr));
-    }
+    _chats.values.forEach(_ordnen);
     for (final name in _tresor.namen('ausgang/')) {
       final nr = int.parse(name.split('/')[1]);
       _ausgang[nr] = Umschlag.ausJson(nr, _json(name));
@@ -137,6 +138,7 @@ class Postfach {
   // Das hat mein anderes Gerät geschickt, und die Verbindung kümmert sich darum.
   final aufgeloest = <String>[]; // Gruppen, die es nicht mehr gibt
   bool gebeten = false; // Es möchte den ganzen Stand haben.
+  final unnoetig = <(String, String)>[]; // Bilder, die ich dort schon gesehen habe
 
   // Schon zugestellt, aber die Kopie von meinem anderen Gerät ist noch nicht da.
   final _voraus = <String>{};
@@ -735,6 +737,8 @@ class Postfach {
           var neu = _pruefen(inhalt, chat == von ? null : von);
           if (neu == null) return (Eingang.abgelaufen, null, chat);
           if (neu.anhang != null && geraet != von) neu = neu.mit(quelle: geraet);
+          neu = _vorabGelesen(chat, neu);
+          if (neu == null) return (Eingang.schonDa, null, chat);
           final name = _name(chat, neu.id);
           // Nummer schon vergeben? Dann nichts überschreiben.
           if (_tresor.lesen(name) != null) return (Eingang.schonDa, null, chat);
@@ -960,15 +964,22 @@ class Postfach {
         ...await anAnderes({
           'art': 'gesehen',
           'chat': chat,
+          'zeit': _jetzt.millisecondsSinceEpoch,
           'ids': [for (final n in neue.take(300)) n.id],
         }),
     ];
   }
 
-  /// So sehen diese Nachrichten aus, wenn sie ab jetzt als gelesen gelten.
-  List<Nachricht> _alsGesehen(String chat, Set<String> ids) {
-    DateTime bis(Nachricht n) {
-      final ende = _jetzt.add(switch (n.anhang) {
+  /// So sehen diese Nachrichten aus, wenn sie als gelesen gelten.
+  List<Nachricht> _alsGesehen(String chat, Set<String> ids, [DateTime? wann]) => [
+        for (final n in this.chat(chat))
+          if (ids.contains(n.id) && !n.eigene && !n.gesehen && !n.istHinweis)
+            _gelesen(n, wann ?? _jetzt),
+      ];
+
+  static Nachricht _gelesen(Nachricht n, DateTime wann) {
+    DateTime bis() {
+      final ende = wann.add(switch (n.anhang) {
         null || Sticker() || Dokument() => Frist.nachlesezeit,
         Bild() => Frist.bildzeit,
         final Videodatei v => Frist.videozeit + v.dauer,
@@ -978,14 +989,7 @@ class Postfach {
       return ende.isBefore(n.ablauf) ? ende : n.ablauf;
     }
 
-    return [
-      for (final n in this.chat(chat))
-        if (ids.contains(n.id) && !n.eigene && !n.gesehen && !n.istHinweis)
-          n.mit(
-            gesehen: true,
-            ablauf: n.nachLesen ? bis(n) : n.ablauf,
-          ),
-    ];
+    return n.mit(gesehen: true, ablauf: n.nachLesen ? bis() : n.ablauf);
   }
 
   // Schon gelesen, und jetzt will der Absender „nach dem Lesen“.
@@ -1031,7 +1035,7 @@ class Postfach {
     final hinweis = await _tresor.transaktion(() async {
       _tresor.schreiben('name/$code', utf8.encode(name));
       if (alt == null) return null;
-      return _hinweisSpeichern(code, '$alt heißt jetzt $name.');
+      return _hinweisSpeichern(code, tr('{1} heißt jetzt {2}.', [alt, name]));
     });
     if (hinweis != null) _merken(code, hinweis);
   }
@@ -1064,13 +1068,13 @@ class Postfach {
     String zwei(int zahl) => '$zahl'.padLeft(2, '0');
     return _hinweisSpeichern(
       von,
-      '${Nachricht.verpasst} um ${zwei(um.hour)}:${zwei(um.minute)} Uhr',
+      tr('{1} um {2}:{3} Uhr', [tr(Nachricht.verpasst), zwei(um.hour), zwei(um.minute)]),
     );
   }
 
   Nachricht? _gruppeUmbenannt(Gruppe alt, Gruppe neu) => alt.name == neu.name
       ? null
-      : _hinweisSpeichern(alt.id, '„${alt.name}“ heißt jetzt „${neu.name}“.');
+      : _hinweisSpeichern(alt.id, tr('„{1}“ heißt jetzt „{2}“.', [alt.name, neu.name]));
 
   Nachricht _hinweisSpeichern(String chat, String text) {
     final h = _hinweis(_naechsteNummer(), text);
@@ -1106,6 +1110,7 @@ class Postfach {
       });
       post.forEach(_ausgang.remove);
     }
+    await _vorabAufraeumen();
     return geaendert;
   }
 
@@ -1140,6 +1145,7 @@ class Postfach {
     ];
     final namen = [
       ..._tresor.namen('chat/$chat/'),
+      ..._tresor.namen('gelesen/$chat/'),
       for (final nr in post) 'ausgang/$nr',
       for (final name in ['frist/$chat', ...eintraege])
         if (_tresor.lesen(name) != null) name,
@@ -1176,8 +1182,20 @@ class Postfach {
   // ---------------------------------------------------------------
 
   void _merken(String code, Nachricht n) {
-    _chats.putIfAbsent(code, () => []).add(n);
+    final liste = _chats.putIfAbsent(code, () => [])..add(n);
+    if (zuZweit) _ordnen(liste);
     _countdown(code, n);
+  }
+
+  /// Normal zählt, was zuerst da war. Mit zwei Geräten geht das nicht: War
+  /// eines länger aus, kommt erst alles von mir und dann alles von den anderen.
+  /// Darum zählt dort, wann es geschrieben wurde.
+  void _ordnen(List<Nachricht> liste) {
+    final nachZeit = zuZweit;
+    liste.sort((a, b) {
+      final zeit = nachZeit ? a.zeit.compareTo(b.zeit) : 0;
+      return zeit != 0 ? zeit : a.nr.compareTo(b.nr);
+    });
   }
 
   void _ersetzen(String code, Nachricht n) {

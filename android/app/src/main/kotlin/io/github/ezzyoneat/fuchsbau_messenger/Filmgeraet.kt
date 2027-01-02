@@ -34,8 +34,13 @@ import java.util.concurrent.Executors
 object Filmgeraet {
     const val FRAGE = 9
     const val FILMEN = 10
-    const val ZU_VOLL =
-        "Dafür ist gerade zu wenig Arbeitsspeicher frei. Schließe andere Apps und versuch es noch einmal."
+    val ZU_VOLL get() =
+        tr(
+            "Dafür ist gerade zu wenig Arbeitsspeicher frei. Schließe andere Apps und " +
+                "versuch es noch einmal.",
+            "There isn't enough free memory for this right now. Close other apps and try " +
+                "again.",
+        )
     private const val MEHR_FREI = 300L * 1024 * 1024
 
     private lateinit var kanal: MethodChannel
@@ -112,7 +117,10 @@ object Filmgeraet {
             fenster.startActivityForResult(auswahl, FRAGE)
         } catch (_: ActivityNotFoundException) {
             frage = null
-            antwort.error("keine_auswahl", "Auf diesem Handy gibt es keine Videoauswahl.", null)
+            antwort.error("keine_auswahl", tr(
+                "Auf diesem Handy gibt es keine Videoauswahl.",
+                "This phone has no video picker.",
+            ), null)
         }
     }
 
@@ -121,8 +129,12 @@ object Filmgeraet {
         if (!neuGenug) {
             return antwort.error(
                 "zu_alt",
-                "Videos aufnehmen geht in der App erst ab Android 11. Film mit deiner " +
-                    "Kamera-App und wähle das Video dann aus.",
+                tr(
+                    "Videos aufnehmen geht in der App erst ab Android 11. Film mit deiner " +
+                        "Kamera-App und wähle das Video dann aus.",
+                    "Recording videos in the app needs Android 11 or newer. Film with your " +
+                        "camera app and then choose the video.",
+                ),
                 null,
             )
         }
@@ -147,7 +159,10 @@ object Filmgeraet {
                 if (laenge > 0) {
                     antwort?.success(mapOf("laenge" to laenge, "verkleinerbar" to true))
                 } else {
-                    antwort?.error("aufnahme", "Die Aufnahme hat nicht geklappt.", null)
+                    antwort?.error("aufnahme", tr(
+                        "Die Aufnahme hat nicht geklappt.",
+                        "The recording didn't work.",
+                    ), null)
                 }
             }
         }
@@ -184,8 +199,12 @@ object Filmgeraet {
                 } else {
                     antwort.error(
                         "lesen",
-                        "Das Video konnte nicht geöffnet werden. Liegt es nur in der Cloud? " +
-                            "Dann lade es zuerst auf dein Handy.",
+                        tr(
+                            "Das Video konnte nicht geöffnet werden. Liegt es nur in der " +
+                                "Cloud? Dann lade es zuerst auf dein Handy.",
+                            "The video couldn't be opened. Is it only in the cloud? Then " +
+                                "download it to your phone first.",
+                        ),
                         null,
                     )
                 }
@@ -234,7 +253,10 @@ object Filmgeraet {
         fun zahl(name: String) = aufruf.argument<Number>(name)!!.toLong()
         val quelle = gewaehlt
         if (!neuGenug || quelle == null) {
-            return antwort.error("zu_alt", "Verkleinern geht erst ab Android 11.", null)
+            return antwort.error("zu_alt", tr(
+                "Verkleinern geht erst ab Android 11.",
+                "Shrinking needs Android 11 or newer.",
+            ), null)
         }
         val bitrate = zahl("bitrate")
         val erwartet = bitrate / 8 * (zahl("bis") - zahl("von")) / 1_000_000
@@ -263,7 +285,11 @@ object Filmgeraet {
                     ergebnis.isSuccess -> antwort.success(ergebnis.getOrNull())
                     else -> antwort.error(
                         "verkleinern",
-                        "Dein Handy kann dieses Video nicht verkleinern. Kürzen geht aber.",
+                        tr(
+                            "Dein Handy kann dieses Video nicht verkleinern. Kürzen geht " +
+                                "aber.",
+                            "Your phone can't shrink this video. But trimming works.",
+                        ),
                         null,
                     )
                 }

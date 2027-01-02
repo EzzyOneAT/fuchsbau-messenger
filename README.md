@@ -258,6 +258,12 @@ den Koppel-Code eines Fremden scannt, schenkt ihm sein Konto.
 
 Der Server sieht: dass ein Konto zwei Geräte hat und welches gerade schreibt.
 
+War ein Gerät länger aus, schickt der Server zuerst alles vom eigenen anderen Gerät
+und danach die Nachrichten der Freunde. Darum sortiert die App mit zwei Geräten nach
+der Zeit, zu der etwas geschrieben wurde. Kommt „schon gelesen“ vor der Nachricht an,
+merkt sie sich das bis zu 24 Stunden. Ein dort angesehenes Bild taucht dann gar nicht
+mehr auf.
+
 ## Bilder
 
 - Originalqualität: Das Bild wird nie neu komprimiert. Entfernt werden nur
@@ -437,6 +443,18 @@ Sechs Farbschemen stehen in `lib/farben.dart` (`Farbschema`). Ein weiteres
 braucht nur dort einen neuen Eintrag. Ein Test prüft, dass man auf jedem alles
 gut lesen kann.
 
+## Sprache
+
+Deutsch und Englisch. Normal gilt die Sprache des Geräts, und alles außer Deutsch
+bekommt Englisch. In den Einstellungen kann man sie fest wählen. Das bleibt auf dem
+Gerät, der Server erfährt es nicht.
+
+Im Code steht der deutsche Text: `tr('Nach {1}', [zeit])`. Die Übersetzungen stehen
+alle in `lib/englisch.dart`. Für eine weitere Sprache braucht es noch so eine Liste
+und einen Eintrag in `lib/sprache.dart`. `test/sprache_test.dart` merkt, wenn ein
+Text fehlt. Was Android und Windows selbst anzeigen, steht direkt dort in beiden
+Sprachen (`Sprache.kt`, `utils.h`).
+
 ## Gruppen
 
 - Höchstens 20 Mitglieder. Wer sie anlegt, ist der Chef: Nur er kann einladen,
@@ -515,7 +533,8 @@ Manche Videos sperrt YouTube für fremde Apps.
 
 ## Neue Versionen und Updates
 
-Zuerst oben in `assets\neues.txt` eintragen, was sich geändert hat (die erste
+Zuerst oben in `assets\neues.txt` und auf Englisch in `assets\neues_englisch.txt`
+eintragen, was sich geändert hat (die erste
 Zeile ist die neue Versionsnummer, zum Beispiel `# 0.10.7`). Das sehen alle vor
 und einmal nach dem Update. Dann `neue_version.bat` doppelklicken und warten.
 Danach liegen beide Fassungen unterschrieben in `server\updates`, und jede

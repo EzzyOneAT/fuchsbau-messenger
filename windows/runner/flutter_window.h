@@ -41,6 +41,9 @@ class FlutterWindow : public Win32Window {
   // Fuchsbau: Hierueber sagt die App, dass es etwas Neues gibt.
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> melder_;
 
+  // Fuchsbau: Deutsch oder Englisch, fuer lib/geraetesprache.dart
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> sprache_;
+
   // Fuchsbau: Bildauswahl fuer lib/bildwahl.dart
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> bilder_;
 

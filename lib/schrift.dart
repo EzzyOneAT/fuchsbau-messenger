@@ -3,6 +3,8 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'sprache.dart';
+
 /// Wie groß die Schrift in der App ist, zusätzlich zur Einstellung des Geräts.
 enum Schrift {
   klein('Klein', 0.85),
@@ -11,8 +13,9 @@ enum Schrift {
   gross('Groß', 1.3),
   sehrGross('Sehr groß', 1.5);
 
-  const Schrift(this.text, this.faktor);
-  final String text;
+  const Schrift(this._text, this.faktor);
+  final String _text;
+  String get text => tr(_text);
   final double faktor;
 
   /// Mehr als doppelt so groß passt auf kleine Handys nicht mehr, außer das

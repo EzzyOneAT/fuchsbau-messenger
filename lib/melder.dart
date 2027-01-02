@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'sprache.dart';
+
 /// Meldet Neues, solange die App im Hintergrund ist.
 ///
 /// Absichtlich OHNE Google-Dienste: Sonst wüsste Google, wann du Nachrichten
@@ -51,14 +53,14 @@ class Melder {
     bool update = false,
   ]) =>
       [
-        if (anrufe == 1) 'Verpasster Anruf',
-        if (anrufe > 1) '$anrufe verpasste Anrufe',
-        if (nachrichten == 1) 'Neue Nachricht',
-        if (nachrichten > 1) '$nachrichten neue Nachrichten',
-        if (anfragen == 1) 'Neue Kontaktanfrage',
-        if (anfragen > 1) '$anfragen neue Kontaktanfragen',
-        if (einladungen > 0) 'Einladung in eine Gruppe',
-        if (update) 'Neue Version verfügbar',
+        if (anrufe == 1) tr('Verpasster Anruf'),
+        if (anrufe > 1) tr('{1} verpasste Anrufe', [anrufe]),
+        if (nachrichten == 1) tr('Neue Nachricht'),
+        if (nachrichten > 1) tr('{1} neue Nachrichten', [nachrichten]),
+        if (anfragen == 1) tr('Neue Kontaktanfrage'),
+        if (anfragen > 1) tr('{1} neue Kontaktanfragen', [anfragen]),
+        if (einladungen > 0) tr('Einladung in eine Gruppe'),
+        if (update) tr('Neue Version verfügbar'),
       ].join(', ');
 
   /// Android: im Hintergrund verbunden bleiben (oder damit aufhören).

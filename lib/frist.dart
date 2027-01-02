@@ -1,3 +1,5 @@
+import 'sprache.dart';
+
 /// Wie lange eine Nachricht lebt. Länger als 24 Stunden gibt es nicht.
 enum Frist {
   stunden24('24 Stunden', Duration(hours: 24)),
@@ -9,8 +11,9 @@ enum Frist {
   /// Verschwindet nach dem Lesen. Liest sie niemand, dann nach 24 Stunden.
   nachLesen('dem Lesen', Duration(hours: 24));
 
-  const Frist(this.text, this.dauer);
-  final String text;
+  const Frist(this._text, this.dauer);
+  final String _text;
+  String get text => tr(_text);
   final Duration dauer;
 
   static const laengste = Duration(hours: 24);
@@ -28,8 +31,8 @@ enum Frist {
 
 /// Restzeit als kurzer Text, z. B. „noch 23 Std“ oder „noch 45 Sek“.
 String restText(Duration rest) {
-  if (rest.inMinutes >= 60) return 'noch ${(rest.inMinutes / 60).round()} Std';
-  if (rest.inSeconds >= 60) return 'noch ${rest.inMinutes} Min';
-  if (rest.inSeconds >= 1) return 'noch ${rest.inSeconds} Sek';
-  return 'gleich weg';
+  if (rest.inMinutes >= 60) return tr('noch {1} Std', [(rest.inMinutes / 60).round()]);
+  if (rest.inSeconds >= 60) return tr('noch {1} Min', [rest.inMinutes]);
+  if (rest.inSeconds >= 1) return tr('noch {1} Sek', [rest.inSeconds]);
+  return tr('gleich weg');
 }

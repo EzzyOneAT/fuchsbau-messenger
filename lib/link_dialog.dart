@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'farben.dart';
 import 'link.dart';
 import 'quellcode.dart';
+import 'sprache.dart';
 
 enum _Wahl { oeffnen, kopieren }
 
@@ -13,12 +14,12 @@ Future<void> linkFragen(BuildContext context, Uri link) async {
   final wahl = await showDialog<_Wahl>(
     context: context,
     builder: (dialog) => AlertDialog(
-      title: const Text('Du verlässt den Fuchsbau'),
+      title: Text(tr('Du verlässt den Fuchsbau')),
       scrollable: true,
       content: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Dieser Link öffnet eine fremde Webseite:'),
+          Text(tr('Dieser Link öffnet eine fremde Webseite:')),
           const SizedBox(height: 12),
           Text(
             link.host,
@@ -28,28 +29,30 @@ Future<void> linkFragen(BuildContext context, Uri link) async {
           Text('$link', style: const TextStyle(fontSize: 13, color: Farben.leise)),
           for (final warnung in linkWarnungen(link)) ...[
             const SizedBox(height: 12),
-            Text('Achtung: $warnung', style: const TextStyle(color: Farben.warnung)),
+            Text(tr('Achtung: {1}', [warnung]), style: const TextStyle(color: Farben.warnung)),
           ],
           const SizedBox(height: 12),
-          const Text(
-            'Die Seite sieht deine IP-Adresse, und die App kann nicht prüfen, ob '
-            'sie harmlos ist. Gib dort keine Passwörter ein, wenn du den Link '
-            'nicht erwartet hast.',
+          Text(
+            tr(
+              'Die Seite sieht deine IP-Adresse, und die App kann nicht prüfen, ob '
+              'sie harmlos ist. Gib dort keine Passwörter ein, wenn du den Link '
+              'nicht erwartet hast.',
+            ),
           ),
         ],
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(dialog),
-          child: const Text('Abbrechen'),
+          child: Text(tr('Abbrechen')),
         ),
         TextButton(
           onPressed: () => Navigator.pop(dialog, _Wahl.kopieren),
-          child: const Text('Link kopieren'),
+          child: Text(tr('Link kopieren')),
         ),
         FilledButton(
           onPressed: () => Navigator.pop(dialog, _Wahl.oeffnen),
-          child: const Text('Öffnen'),
+          child: Text(tr('Öffnen')),
         ),
       ],
     ),
@@ -61,7 +64,7 @@ Future<void> linkFragen(BuildContext context, Uri link) async {
   if (!context.mounted) return;
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(
     content: Text(wahl == _Wahl.kopieren
-        ? 'Link kopiert.'
-        : 'Kein Browser gefunden. Der Link ist kopiert.'),
+        ? tr('Link kopiert.')
+        : tr('Kein Browser gefunden. Der Link ist kopiert.')),
   ));
 }

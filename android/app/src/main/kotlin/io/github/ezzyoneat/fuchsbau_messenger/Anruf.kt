@@ -78,7 +78,10 @@ object Anruf {
                 tonAn()
                 gespraech = Gespraech(art) { kanal.invokeMethod("ton", it) }
             } catch (_: IllegalStateException) {
-                return antwort.error("mikrofon", "Das Mikrofon ist gerade nicht verfügbar.", null)
+                return antwort.error("mikrofon", tr(
+                    "Das Mikrofon ist gerade nicht verfügbar.",
+                    "The microphone isn't available right now.",
+                ), null)
             }
             "spielen" -> gespraech?.spielen(aufruf.arguments as ByteArray)
             "lautsprecher" -> {
@@ -130,12 +133,12 @@ object Anruf {
         Melder.verwalter(app).notify(
             MELDUNG,
             Melder.bauen(app, Melder.KANAL_ANRUF)
-                .setContentTitle("Eingehender Anruf")
-                .setContentText("Antippen zum Annehmen")
+                .setContentTitle(tr("Eingehender Anruf", "Incoming call"))
+                .setContentText(tr("Antippen zum Annehmen", "Tap to answer"))
                 .setCategory(Notification.CATEGORY_CALL)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setOngoing(true)
-                .addAction(Notification.Action.Builder(null, "Ablehnen", nein).build())
+                .addAction(Notification.Action.Builder(null, tr("Ablehnen", "Decline"), nein).build())
                 .build(),
         )
     }

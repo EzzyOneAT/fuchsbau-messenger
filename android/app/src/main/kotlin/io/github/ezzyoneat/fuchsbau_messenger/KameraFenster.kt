@@ -186,7 +186,10 @@ abstract class KameraFenster : Activity() {
 
     protected fun gestoert() {
         schliessen()
-        hinweis.text = "Die Kamera ist gerade nicht verfügbar."
+        hinweis.text = tr(
+            "Die Kamera ist gerade nicht verfügbar.",
+            "The camera isn't available right now.",
+        )
     }
 
     /** Gehoert zu genau einem Oeffnen. Was von frueher kommt, zaehlt nicht. */

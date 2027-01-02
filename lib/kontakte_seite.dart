@@ -16,6 +16,7 @@ import 'modelle.dart';
 import 'neues.dart';
 import 'neues_anzeige.dart';
 import 'server_seite.dart';
+import 'sprache.dart';
 import 'update_leiste.dart';
 import 'verbindung.dart';
 
@@ -161,19 +162,19 @@ class _KontakteSeiteState extends State<KontakteSeite> {
           IconButton(
             onPressed: _neueGruppe,
             icon: const Icon(Icons.group_add_outlined),
-            tooltip: 'Neue Gruppe',
+            tooltip: tr('Neue Gruppe'),
           ),
           IconButton(
             onPressed: _einstellungen,
             icon: const Icon(Icons.settings_outlined),
-            tooltip: 'Einstellungen',
+            tooltip: tr('Einstellungen'),
           ),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _hinzufuegen,
         icon: const Icon(Icons.person_add),
-        label: const Text('Kontakt'),
+        label: Text(tr('Kontakt')),
       ),
       body: Wischen(
         nachLinks: _einstellungen,
@@ -206,7 +207,7 @@ class _KontakteSeiteState extends State<KontakteSeite> {
         _statusLeiste(v),
         UpdateLeiste(updater: v.updater),
         if (v.anfragen.isNotEmpty || einladungen.isNotEmpty)
-          _ueberschrift('Neue Anfragen'),
+          _ueberschrift(tr('Neue Anfragen')),
         for (final anfrage in v.anfragen)
           _anfrageZeile(
             bild: Profilbild(name: anfrage.name),
@@ -221,23 +222,26 @@ class _KontakteSeiteState extends State<KontakteSeite> {
         for (final g in einladungen)
           _anfrageZeile(
             bild: Profilbild(name: g.name, gruppe: true),
-            titel: 'Gruppe „${g.name}“',
-            text: 'Einladung von ${v.nameIn(g, g.chef)}. '
-                '${g.mitglieder.length} Mitglieder. Sie sehen dann deinen Code.',
+            titel: tr('Gruppe „{1}“', [g.name]),
+            text: tr(
+              'Einladung von {1}. '
+              '{2} Mitglieder. Sie sehen dann deinen Code.',
+              [v.nameIn(g, g.chef), g.mitglieder.length],
+            ),
             onAblehnen: () => _gruppeTun(v.gruppeVerlassen(g.id)),
             onAnnehmen: () => _gruppeTun(v.gruppeBeitreten(g.id)),
           ),
-        if (aktuell.isNotEmpty) _ueberschrift('Aktuell'),
+        if (aktuell.isNotEmpty) _ueberschrift(tr('Aktuell')),
         for (final code in aktuell)
           if (v.kontakt(code) case final kontakt?)
             _kontaktZeile(v, kontakt)
           else if (v.gruppe(code) case final g?)
             _gruppenZeile(v, g),
-        if (andereGruppen.isNotEmpty) _ueberschrift('Gruppen'),
+        if (andereGruppen.isNotEmpty) _ueberschrift(tr('Gruppen')),
         for (final g in andereGruppen) _gruppenZeile(v, g),
-        if (andereKontakte.isNotEmpty) _ueberschrift('Kontakte'),
+        if (andereKontakte.isNotEmpty) _ueberschrift(tr('Kontakte')),
         for (final kontakt in andereKontakte) _kontaktZeile(v, kontakt),
-        if (v.gesendet.isNotEmpty) _ueberschrift('Wartet auf Antwort'),
+        if (v.gesendet.isNotEmpty) _ueberschrift(tr('Wartet auf Antwort')),
         for (final code in v.gesendet)
           ListTile(
             leading: const Icon(Icons.hourglass_empty),
@@ -245,25 +249,27 @@ class _KontakteSeiteState extends State<KontakteSeite> {
             trailing: IconButton(
               onPressed: () => v.ablehnen(code),
               icon: const Icon(Icons.close),
-              tooltip: 'Anfrage zurückziehen',
+              tooltip: tr('Anfrage zurückziehen'),
             ),
           ),
         if (leer && v.verbunden)
-          const Padding(
+          Padding(
             padding: EdgeInsets.fromLTRB(40, 80, 40, 40),
             child: Column(
               children: [
                 Fuchs(),
                 SizedBox(height: 28),
                 Text(
-                  'Noch ganz ruhig im Bau',
+                  tr('Noch ganz ruhig im Bau'),
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
                 ),
                 SizedBox(height: 8),
                 Text(
-                  'Tippe unten auf „Kontakt“, um deinen Code zu zeigen oder '
-                  'den eines anderen einzugeben.',
+                  tr(
+                    'Tippe unten auf „Kontakt“, um deinen Code zu zeigen oder '
+                    'den eines anderen einzugeben.',
+                  ),
                   textAlign: TextAlign.center,
                   style: TextStyle(color: Farben.leise),
                 ),
@@ -281,30 +287,34 @@ class _KontakteSeiteState extends State<KontakteSeite> {
     final String text;
     final Widget? knopf;
     if (v.serverCodeFehlt) {
-      text = 'Neu: Die Verbindung zum Server ist jetzt verschlüsselt. '
-          'Trage dafür einmal den Server-Code ein.';
+      text = tr(
+        'Neu: Die Verbindung zum Server ist jetzt verschlüsselt. '
+        'Trage dafür einmal den Server-Code ein.',
+      );
       knopf = TextButton(
         onPressed: _serverEintragen,
-        child: const Text('Eintragen'),
+        child: Text(tr('Eintragen')),
       );
     } else if (v.fremderServer) {
       text = const FremderServer().text;
       knopf = null;
     } else if (v.kontoUnbekannt) {
-      text = 'Der Server kennt dieses Gerät nicht. Bist du mit deinem Konto auf '
-          'ein anderes umgezogen?';
+      text = tr(
+        'Der Server kennt dieses Gerät nicht. Bist du mit deinem Konto auf '
+        'ein anderes umgezogen?',
+      );
       knopf = TextButton(
         onPressed: widget.onAbmelden,
-        child: const Text('Neues Konto'),
+        child: Text(tr('Neues Konto')),
       );
     } else if (v.angehalten) {
-      text = 'Dein Konto ist woanders angemeldet.';
+      text = tr('Dein Konto ist woanders angemeldet.');
       knopf = TextButton(
         onPressed: v.neuVersuchen,
-        child: const Text('Hier anmelden'),
+        child: Text(tr('Hier anmelden')),
       );
     } else {
-      text = 'Verbinde mit ${widget.konto.adresse.host} …';
+      text = tr('Verbinde mit {1} …', [widget.konto.adresse.host]);
       knopf = null;
     }
     return Container(
@@ -351,12 +361,12 @@ class _KontakteSeiteState extends State<KontakteSeite> {
           IconButton(
             onPressed: onAblehnen,
             icon: const Icon(Icons.close),
-            tooltip: 'Ablehnen',
+            tooltip: tr('Ablehnen'),
           ),
           IconButton.filled(
             onPressed: onAnnehmen,
             icon: const Icon(Icons.check, color: Colors.black),
-            tooltip: 'Annehmen',
+            tooltip: tr('Annehmen'),
           ),
         ],
       ),
@@ -381,7 +391,7 @@ class _KontakteSeiteState extends State<KontakteSeite> {
       leading: Profilbild(name: g.name, gruppe: true),
       title: Text(g.name, style: _titelStil(ungelesen)),
       subtitle: Text(
-        '${g.mitglieder.where((m) => m.dabei == Dabei.ja).length} dabei',
+        tr('{1} dabei', [g.mitglieder.where((m) => m.dabei == Dabei.ja).length]),
         style: const TextStyle(color: Farben.leise),
       ),
       trailing: _zahl(ungelesen),
@@ -402,7 +412,7 @@ class _KontakteSeiteState extends State<KontakteSeite> {
       title: Text(kontakt.name, style: _titelStil(ungelesen)),
       subtitle: Text(
         !kontakt.geprueft
-            ? 'Schlüssel passt nicht zum Code!'
+            ? tr('Schlüssel passt nicht zum Code!')
             : status.zeile(online: kontakt.online),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,

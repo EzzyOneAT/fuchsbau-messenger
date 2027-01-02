@@ -9,6 +9,7 @@ import 'bild_saeubern.dart';
 import 'bildwahl.dart';
 import 'farben.dart';
 import 'nachricht.dart';
+import 'sprache.dart';
 import 'stickersammlung.dart';
 
 /// Macht aus irgendeinem Bild einen Sticker: verkleinert und als PNG, damit
@@ -74,10 +75,12 @@ class _StickerGitterState extends State<StickerGitter> {
   Future<void> _loeschen(String id) async {
     final ja = await nachfragen(
       context,
-      'Sticker löschen?',
-      'Er verschwindet aus deiner Sammlung. Schon verschickte löschen sich '
-          'wie jede Nachricht.',
-      'Löschen',
+      tr('Sticker löschen?'),
+      tr(
+        'Er verschwindet aus deiner Sammlung. Schon verschickte löschen sich '
+        'wie jede Nachricht.',
+      ),
+      tr('Löschen'),
     );
     if (!ja) return;
     await widget.sammlung?.loeschen(id);
@@ -95,7 +98,7 @@ class _StickerGitterState extends State<StickerGitter> {
           onPressed: _laeuft ? null : _neu,
           icon: const Icon(Icons.add_photo_alternate_outlined, size: 36),
           color: Farben.fuchs,
-          tooltip: 'Neuer Sticker',
+          tooltip: tr('Neuer Sticker'),
         ),
         for (final id in alle)
           InkWell(
@@ -135,7 +138,7 @@ class _VorschauState extends State<_Vorschau> {
           AsyncSnapshot(:final data?) => Image.memory(
               data.bytes,
               fit: BoxFit.contain,
-              semanticLabel: 'Eigener Sticker',
+              semanticLabel: tr('Eigener Sticker'),
             ),
           _ => const SizedBox.shrink(),
         },

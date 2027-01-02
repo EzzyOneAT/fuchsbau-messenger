@@ -39,9 +39,13 @@ v.src = 'film';
 </script>
 )";
 
-constexpr char kGehtNicht[] =
-    "Dieser PC kann das Video nicht abspielen. Meistens fehlt ihm H.265: Dann "
-    "sieh es am Handy an oder lass es dir verkleinert schicken.";
+const char* GehtNicht() {
+  return Tr(
+      "Dieser PC kann das Video nicht abspielen. Meistens fehlt ihm H.265: Dann "
+      "sieh es am Handy an oder lass es dir verkleinert schicken.",
+      "This PC can't play the video. Usually it is missing H.265: In that case "
+      "watch it on your phone or ask for a smaller version.");
+}
 
 using Aufgabe = std::function<void()>;
 
@@ -223,7 +227,7 @@ void Film::Abspielen(int64_t laenge, Antwort antwort) {
   eigenes.zu = [antwort](const std::string& fehler) {
     fehler.empty() ? antwort->Success() : antwort->Error("film", fehler);
   };
-  eigenes.geht_nicht = kGehtNicht;
+  eigenes.geht_nicht = GehtNicht();
   video_->Oeffnen(kSeite, std::move(eigenes));
 }
 
@@ -271,8 +275,10 @@ void Film::Verkleinern(const flutter::EncodableMap& was, Antwort antwort) {
       if (*abbruch) return antwort->Success();
       if (kaputt || bytes->empty()) {
         return antwort->Error("verkleinern",
-                              "Dieser PC kann das Video nicht verkleinern. "
-                              "K\xC3\xBCrzen geht aber.");
+                              Tr("Dieser PC kann das Video nicht verkleinern. "
+                                 "K\xC3\xBCrzen geht aber.",
+                                 "This PC can't shrink the video. But trimming "
+                                 "works."));
       }
       klein_ = std::move(*bytes);
       antwort->Success(Wert(static_cast<int64_t>(klein_.size())));

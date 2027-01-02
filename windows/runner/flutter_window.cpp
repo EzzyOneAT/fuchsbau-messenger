@@ -64,6 +64,19 @@ bool FlutterWindow::OnCreate() {
     }
   });
 
+  sprache_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+      flutter_controller_->engine()->messenger(), "fuchsbau/sprache",
+      &flutter::StandardMethodCodec::GetInstance());
+  sprache_->SetMethodCallHandler([](const auto& aufruf, auto antwort) {
+    const auto* wert = std::get_if<bool>(aufruf.arguments());
+    if (aufruf.method_name() != "englisch" || !wert) {
+      antwort->NotImplemented();
+      return;
+    }
+    englisch = *wert;
+    antwort->Success();
+  });
+
   bilder_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
       flutter_controller_->engine()->messenger(), "fuchsbau/bilder",
       &flutter::StandardMethodCodec::GetInstance());
@@ -73,7 +86,8 @@ bool FlutterWindow::OnCreate() {
       return;
     }
     const std::string pfad =
-        DateiWaehlen({L"Bilder (JPG, PNG, WebP)", L"*.jpg;*.jpeg;*.png;*.webp"});
+        DateiWaehlen({Tr(L"Bilder (JPG, PNG, WebP)", L"Pictures (JPG, PNG, WebP)"),
+                      L"*.jpg;*.jpeg;*.png;*.webp"});
     antwort->Success(pfad.empty() ? flutter::EncodableValue()
                                   : flutter::EncodableValue(pfad));
   });
@@ -173,6 +187,7 @@ void FlutterWindow::Blinken(bool an) {
 
 void FlutterWindow::OnDestroy() {
   melder_ = nullptr;
+  sprache_ = nullptr;
   bilder_ = nullptr;
   datei_ = nullptr;
   ton_ = nullptr;

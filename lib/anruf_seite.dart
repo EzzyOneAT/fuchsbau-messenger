@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'anruf.dart';
 import 'bausteine.dart';
 import 'farben.dart';
+import 'sprache.dart';
 import 'verbindung.dart';
 
 /// Ist zu sehen, solange es klingelt oder jemand spricht. Zu geht sie erst mit
@@ -43,7 +44,7 @@ class _AnrufSeiteState extends State<AnrufSeite> {
   void _neu() => setState(() {});
 
   String get _text {
-    if (_anruf.stockt) return 'Die Verbindung stockt …';
+    if (_anruf.stockt) return tr('Die Verbindung stockt …');
     if (_anruf.stand != AnrufStand.spricht) return _anruf.stand.text;
     final sekunden = _anruf.dauer.inSeconds;
     return '${sekunden ~/ 60}:${'${sekunden % 60}'.padLeft(2, '0')}';
@@ -51,7 +52,7 @@ class _AnrufSeiteState extends State<AnrufSeite> {
 
   @override
   Widget build(BuildContext context) {
-    final name = widget.verbindung.kontakt(_anruf.partner)?.name ?? 'Kontakt';
+    final name = widget.verbindung.kontakt(_anruf.partner)?.name ?? tr('Kontakt');
     final klingelt = _anruf.stand == AnrufStand.klingelt;
     return PopScope(
       canPop: false,
@@ -86,14 +87,14 @@ class _AnrufSeiteState extends State<AnrufSeite> {
                     ),
                   ),
                   const SizedBox(height: 16),
-                  const Row(
+                  Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(Icons.lock, size: 16, color: Farben.minze),
                       SizedBox(width: 6),
                       Flexible(
                         child: Text(
-                          'Ende-zu-Ende-verschlüsselt',
+                          tr('Ende-zu-Ende-verschlüsselt'),
                           style: TextStyle(color: Farben.minze),
                         ),
                       ),
@@ -107,27 +108,27 @@ class _AnrufSeiteState extends State<AnrufSeite> {
                     children: [
                       if (!klingelt)
                         _Knopf(
-                          text: 'Stumm',
+                          text: tr('Stumm'),
                           symbol: _anruf.stumm ? Icons.mic_off : Icons.mic,
                           an: _anruf.stumm,
                           onTap: () => _anrufe.stummSetzen(!_anruf.stumm),
                         ),
                       _Knopf(
-                        text: klingelt ? 'Ablehnen' : 'Auflegen',
+                        text: klingelt ? tr('Ablehnen') : tr('Auflegen'),
                         symbol: Icons.call_end,
                         farbe: Farben.warnung,
                         onTap: _anrufe.auflegen,
                       ),
                       if (klingelt)
                         _Knopf(
-                          text: 'Annehmen',
+                          text: tr('Annehmen'),
                           symbol: Icons.call,
                           farbe: Farben.minze,
                           onTap: _anrufe.annehmen,
                         ),
                       if (!klingelt && Platform.isAndroid)
                         _Knopf(
-                          text: 'Lautsprecher',
+                          text: tr('Lautsprecher'),
                           symbol: Icons.volume_up,
                           an: _anruf.laut,
                           onTap: () => _anrufe.lautSetzen(!_anruf.laut),

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'farben.dart';
 import 'smiley_text.dart';
 import 'smileys.dart';
+import 'sprache.dart';
 
 /// Die Auswahl unter dem Eingabefeld: zuerst die eigenen Smileys, dann die
 /// gewöhnlichen. Die zeichnet das Gerät selbst, darum sehen sie überall ein
@@ -49,11 +50,11 @@ class SmileyAuswahl extends StatelessWidget {
                     dividerColor: Colors.transparent,
                     tabs: [
                       const Tab(height: 44, child: SmileyBild('fuchs', groesse: 28)),
-                      const Tab(
+                      Tab(
                         height: 44,
                         child: Icon(
                           Icons.sticky_note_2_outlined,
-                          semanticLabel: 'Eigene Sticker',
+                          semanticLabel: tr('Eigene Sticker'),
                         ),
                       ),
                       for (final gruppe in _gewoehnliche)
@@ -64,7 +65,7 @@ class SmileyAuswahl extends StatelessWidget {
                 IconButton(
                   onPressed: feld.zurueck,
                   icon: const Icon(Icons.backspace_outlined),
-                  tooltip: 'Löschen',
+                  tooltip: tr('Löschen'),
                 ),
               ],
             ),

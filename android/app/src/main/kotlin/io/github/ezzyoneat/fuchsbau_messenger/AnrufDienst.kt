@@ -15,8 +15,8 @@ import android.os.IBinder
 class AnrufDienst : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val meldung = Melder.bauen(this, Melder.KANAL_DIENST)
-            .setContentTitle("Anruf")
-            .setContentText("Antippen zum Zurückkehren")
+            .setContentTitle(tr("Anruf", "Call"))
+            .setContentText(tr("Antippen zum Zurückkehren", "Tap to return"))
             .setOngoing(true)
             .build()
         try {

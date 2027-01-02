@@ -22,6 +22,7 @@ import 'package:fuchsbau_messenger/design_seite.dart';
 import 'package:fuchsbau_messenger/link_dialog.dart';
 import 'package:fuchsbau_messenger/einladen_seite.dart';
 import 'package:fuchsbau_messenger/einstellungen_seite.dart';
+import 'package:fuchsbau_messenger/englisch.dart';
 import 'package:fuchsbau_messenger/farben.dart';
 import 'package:fuchsbau_messenger/film_seite.dart';
 import 'package:fuchsbau_messenger/gruppe.dart';
@@ -43,6 +44,7 @@ import 'package:fuchsbau_messenger/schrift_seite.dart';
 import 'package:fuchsbau_messenger/server_seite.dart';
 import 'package:fuchsbau_messenger/sicherung_seite.dart';
 import 'package:fuchsbau_messenger/sperre.dart';
+import 'package:fuchsbau_messenger/sprache.dart';
 import 'package:fuchsbau_messenger/start_seite.dart';
 import 'package:fuchsbau_messenger/status.dart';
 import 'package:fuchsbau_messenger/stickersammlung.dart';
@@ -561,9 +563,12 @@ void _tests() {
         HinzufuegenSeite(verbindung: v, meinCode: konto.code),
   };
 
-  for (final (art, groesse, dichte, schrift) in [
-    ('', const Size(1080, 2340), 3.0, 1.0),
-    ('_klein', const Size(640, 1280), 2.0, 2.0),
+  const normal = Size(1080, 2340), klein = Size(640, 1280);
+  for (final (art, groesse, dichte, schrift, sprache) in [
+    ('', normal, 3.0, 1.0, Sprache.deutsch),
+    ('_klein', klein, 2.0, 2.0, Sprache.deutsch),
+    ('_en', normal, 3.0, 1.0, Sprache.englisch),
+    ('_en_klein', klein, 2.0, 2.0, Sprache.englisch),
   ]) {
     for (final MapEntry(key: name, value: bauen) in seiten.entries) {
       testWidgets('$name$art', (tester) async {
@@ -573,6 +578,8 @@ void _tests() {
         tester.platformDispatcher.textScaleFactorTestValue = schrift;
         addTearDown(tester.view.reset);
         addTearDown(tester.platformDispatcher.clearAllTestValues);
+        spracheWechseln(sprache, 'de');
+        addTearDown(() => spracheWechseln(Sprache.deutsch, 'de'));
 
         final v = name.contains('bild')
             ? await mitBildern(tester)
@@ -620,26 +627,26 @@ void _tests() {
           await tester.pump();
           await tester.longPress(find.text('Ben'));
           await tester.pump();
-          expect(find.text('Kontakt löschen'), findsOneWidget);
+          expect(find.text(tr('Kontakt löschen')), findsOneWidget);
         }
         if (name == 'link') {
           await tester.tap(find.text('Link'));
           await tester.pump();
-          expect(find.textContaining('Achtung:'), findsNWidgets(2));
+          expect(find.textContaining(tr('Achtung: {1}', ['']).trim()), findsNWidgets(2));
         }
         if (name == 'kamera') {
           await tester.pump();
-          await tester.tap(find.byTooltip('Foto oder Video aufnehmen'));
+          await tester.tap(find.byTooltip(tr('Foto oder Video aufnehmen')));
           await tester.pump();
         }
         if (name == 'smileys') {
           await tester.pump();
-          await tester.tap(find.byTooltip('Smileys'));
+          await tester.tap(find.byTooltip(tr('Smileys')));
           await tester.pump();
         }
         if (name == 'sticker') {
           await tester.pump();
-          await tester.tap(find.byTooltip('Smileys'));
+          await tester.tap(find.byTooltip(tr('Smileys')));
           await tester.pump();
           await tester.tap(find.byIcon(Icons.sticky_note_2_outlined));
           await tester.pump();
@@ -669,7 +676,7 @@ void _tests() {
           await tester.pump();
         }
         if (name == 'frist') {
-          await tester.tap(find.byTooltip('Löschfrist der markierten ändern'));
+          await tester.tap(find.byTooltip(tr('Löschfrist der markierten ändern')));
           await tester.pump();
         }
         if (name == 'sichern_passwort') {
@@ -677,8 +684,8 @@ void _tests() {
           final bote = tester.binding.defaultBinaryMessenger;
           bote.setMockMethodCallHandler(kanal, (_) async => 'ja');
           addTearDown(() => bote.setMockMethodCallHandler(kanal, null));
-          await tester.ensureVisible(find.text('Sicherung erstellen'));
-          await tester.tap(find.text('Sicherung erstellen'));
+          await tester.ensureVisible(find.text(tr('Sicherung erstellen')));
+          await tester.tap(find.text(tr('Sicherung erstellen')));
         }
         if (name == 'koppeln_code') {
           final echt = KoppelnSeite.beginnen;
@@ -686,8 +693,8 @@ void _tests() {
           addTearDown(() => KoppelnSeite.beginnen = echt);
           await tester.enterText(find.byType(TextField).first, 'chat.example.org:8765');
           await tester.enterText(find.byType(TextField).last, konto.serverCode);
-          await tester.ensureVisible(find.text('Weiter'));
-          await tester.tap(find.text('Weiter'));
+          await tester.ensureVisible(find.text(tr('Weiter')));
+          await tester.tap(find.text(tr('Weiter')));
           await tester.pump();
           expect(find.byType(SelectableText), findsOneWidget);
         }
@@ -697,8 +704,8 @@ void _tests() {
           bote.setMockMethodCallHandler(kanal, (_) async => foto.bytes);
           addTearDown(() => bote.setMockMethodCallHandler(kanal, null));
           await tester.pump();
-          await tester.ensureVisible(find.text('Bild auswählen'));
-          await tester.tap(find.text('Bild auswählen'));
+          await tester.ensureVisible(find.text(tr('Bild auswählen')));
+          await tester.tap(find.text(tr('Bild auswählen')));
         }
         // Jedes Stück eines Bildes braucht eine eigene Runde.
         for (var i = 0; i < (name.contains(RegExp('bild|profil|sticker')) ? 60 : 8); i++) {
@@ -723,10 +730,36 @@ void _tests() {
             ..createSync(recursive: true)
             ..writeAsBytesSync(png!.buffer.asUint8List());
         });
+        if (sprache == Sprache.englisch) _nichtsAufDeutsch(tester, name);
         await tester.pumpWidget(const SizedBox());
         v.beenden();
         await tester.pump(const Duration(seconds: 40));
       });
     }
   }
+}
+
+/// Steht irgendwo noch ein deutscher Text, für den es einen englischen gibt?
+void _nichtsAufDeutsch(WidgetTester tester, String name) {
+  final da = <String>{
+    for (final t in tester.widgetList<RichText>(find.byType(RichText)))
+      t.text.toPlainText(),
+    for (final t in tester.widgetList<Tooltip>(find.byType(Tooltip))) ?t.message,
+    for (final t in tester.widgetList<Semantics>(find.byType(Semantics)))
+      ?t.properties.label,
+  };
+  final deutsch = {
+    for (final MapEntry(:key, :value) in englisch.entries)
+      if (key != value && !englisch.containsValue(key))
+        // Bei Lücken zählt nur, was davor oder dahinter steht.
+        ...key.split(RegExp(r'\{\d\}')).map((s) => s.trim()).where((s) => s.length > 7),
+  };
+  // Das haben Anna und ich selbst geschrieben.
+  final eigenes = RegExp('Bin im Kino|^Das hier verschwindet nach dem Lesen');
+  final funde = [
+    for (final text in da)
+      for (final d in deutsch)
+        if (text.replaceAll(eigenes, '').contains(d)) '„$text“ enthält „$d“',
+  ];
+  expect(funde, isEmpty, reason: name);
 }
