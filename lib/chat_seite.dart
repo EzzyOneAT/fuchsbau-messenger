@@ -171,11 +171,14 @@ class _ChatSeiteState extends State<ChatSeite> {
     );
   }
 
-  Future<void> _videoSenden() async {
+  Future<void> _videoSenden({bool aufnehmen = false}) async {
     if (_waehlt) return;
     setState(() => _waehlt = true);
     try {
-      final video = await Filmgeraet.waehlen();
+      // Sonst wäre eine laufende Sprachnachricht auf der Aufnahme zu hören.
+      if (aufnehmen) await _spieler.beenden();
+      final video =
+          await (aufnehmen ? Filmgeraet.aufnehmen() : Filmgeraet.waehlen());
       if (video == null) return;
       final film = await Film.lesen(video.quelle);
       if (!mounted) return;
@@ -185,6 +188,7 @@ class _ChatSeiteState extends State<ChatSeite> {
           builder: (_) => FilmSeite(
             film: film,
             verkleinerbar: video.verkleinerbar,
+            aufnahme: aufnehmen,
             empfaenger: _name,
             senden: (fertig, text, fortschritt) async {
               String? fehler;
@@ -1207,13 +1211,22 @@ class _ChatSeiteState extends State<ChatSeite> {
                     ],
                   ),
                   if (Bildwahl.kamera)
-                    IconButton(
-                      onPressed: erlaubt && !_waehlt
-                          ? () => _bildSenden(Bildwahl.aufnehmen)
-                          : null,
+                    PopupMenuButton<VoidCallback>(
+                      enabled: erlaubt && !_waehlt,
                       icon: const Icon(Icons.photo_camera_outlined),
-                      color: Farben.fuchs,
-                      tooltip: 'Foto aufnehmen',
+                      iconColor: Farben.fuchs,
+                      tooltip: 'Foto oder Video aufnehmen',
+                      onSelected: (tun) => tun(),
+                      itemBuilder: (_) => [
+                        PopupMenuItem(
+                          value: () => _bildSenden(Bildwahl.aufnehmen),
+                          child: const Text('Foto aufnehmen'),
+                        ),
+                        PopupMenuItem(
+                          value: () => _videoSenden(aufnehmen: true),
+                          child: const Text('Video aufnehmen'),
+                        ),
+                      ],
                     ),
                 ],
               ],

@@ -284,6 +284,11 @@ Der Server sieht: dass ein Bild kommt und ungefähr, wie groß es ist.
 
 - Büroklammer → Video. MP4 und MOV mit H.264 oder H.265 und AAC-Ton, fertig
   höchstens 200 MB. Vorher kann man kürzen, verkleinern und ansehen.
+- Kamera → Video aufnehmen (Android ab 11, `FilmKamera.kt`): Full HD mit 30 Bildern
+  pro Sekunde, H.264, höchstens 195 MB, also etwa 2 Minuten. Die Aufnahme liegt
+  nur im Arbeitsspeicher und nicht in der Galerie. Kommt etwas dazwischen, endet
+  sie, und das bisher Gefilmte bleibt. Erst wenn Android die App ganz beendet, ist
+  es weg. Das Mikrofon ist nur an, solange die Aufnahme läuft.
 - Versteckte Daten (`lib/mp4.dart`): Die App liest nur, wo jedes Bild und jedes
   Stück Ton liegt, und baut daraus eine ganz neue Datei. Ort, Datum, Handymodell,
   Titel und eigene GPS-Spuren kommen darin nicht vor. Auch aus den Bildern selbst

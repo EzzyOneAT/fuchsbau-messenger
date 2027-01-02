@@ -29,10 +29,16 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Was der QR-Scanner und das Fotografieren gemeinsam haben: die Erlaubnis,
+ * Was QR-Scanner, Fotografieren und Filmen gemeinsam haben: die Erlaubnis,
  * die Kamera und das Vorschaubild. Nichts davon wird gespeichert.
  */
 abstract class KameraFenster : Activity() {
+    /** Wohin die Kamera ausser auf den Bildschirm noch liefert. */
+    protected class Ziel(val flaeche: Surface, val groesse: Size, val schliessen: () -> Unit) {
+        constructor(leser: ImageReader) :
+            this(leser.surface, Size(leser.width, leser.height), leser::close)
+    }
+
     protected lateinit var vorschau: TextureView
     protected lateinit var hinweis: TextView
 
@@ -42,9 +48,11 @@ abstract class KameraFenster : Activity() {
 
     private var aktiv = false
     private var offen: Zustand? = null
+    private var gehtZu = false
+    private var danachOeffnen = false
     private var flaeche: Surface? = null
     private var groesse = Size(1, 1)
-    protected var leser: ImageReader? = null
+    protected var ziel: Ziel? = null
         private set
     protected var sitzung: CameraCaptureSession? = null
         private set
@@ -58,18 +66,26 @@ abstract class KameraFenster : Activity() {
     protected abstract val gefragt: Boolean
     protected abstract val ohneErlaubnis: String
 
+    protected open val erlaubnisse = arrayOf(Manifest.permission.CAMERA)
+    protected open val vorlage = CameraDevice.TEMPLATE_PREVIEW
     protected open val vorne = false
 
     /** true: Man sieht das ganze Bild. false: Es fuellt das Fenster. */
     protected open val ganz = false
 
     protected abstract fun aufbauen(rand: Int): View
-    protected abstract fun leserBauen(formate: StreamConfigurationMap): ImageReader?
-    protected abstract fun vorschauGroesse(formate: StreamConfigurationMap, leser: ImageReader): Size?
+    protected abstract fun zielBauen(formate: StreamConfigurationMap): Ziel?
+    protected abstract fun vorschauGroesse(formate: StreamConfigurationMap, ziel: Ziel): Size?
 
     /** Was die Vorschau noch braucht, ausser der Flaeche am Bildschirm. */
-    protected abstract fun ergaenzen(auftrag: CaptureRequest.Builder, leser: ImageReader)
+    protected abstract fun ergaenzen(auftrag: CaptureRequest.Builder, ziel: Ziel)
     protected open fun bereit() = Unit
+
+    /**
+     * Was noch zu tun ist, sobald die Kamera zu ist und bevor [ziel] wegfaellt.
+     * Das laeuft dann in [nebenher].
+     */
+    protected open fun beimSchliessen(): () -> Unit = {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
         window.addFlags(
@@ -95,11 +111,11 @@ abstract class KameraFenster : Activity() {
             setTextColor(0xFFFFFFFF.toInt())
         }
         setContentView(aufbauen(rand).apply { setBackgroundColor(0xFF050D14.toInt()) })
-        if (!erlaubt()) requestPermissions(arrayOf(Manifest.permission.CAMERA), 0)
+        if (!erlaubt()) requestPermissions(erlaubnisse, 0)
     }
 
     private fun erlaubt() =
-        checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        erlaubnisse.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
 
     override fun onRequestPermissionsResult(nr: Int, was: Array<out String>, antworten: IntArray) {
         super.onRequestPermissionsResult(nr, was, antworten)
@@ -138,6 +154,10 @@ abstract class KameraFenster : Activity() {
         ) {
             return
         }
+        if (gehtZu) {
+            danachOeffnen = true
+            return
+        }
         val verwalter = getSystemService(CameraManager::class.java)
         val seite = if (vorne) {
             CameraCharacteristics.LENS_FACING_FRONT
@@ -151,9 +171,9 @@ abstract class KameraFenster : Activity() {
             daten = neu
             val formate = neu[CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP]
                 ?: return gestoert()
-            val bilder = leserBauen(formate) ?: return gestoert()
-            leser = bilder
-            groesse = vorschauGroesse(formate, bilder) ?: return gestoert()
+            val neues = zielBauen(formate) ?: return gestoert()
+            ziel = neues
+            groesse = vorschauGroesse(formate, neues) ?: return gestoert()
             val zustand = Zustand()
             offen = zustand
             verwalter.openCamera(id, zustand, Handler(mainLooper))
@@ -174,14 +194,15 @@ abstract class KameraFenster : Activity() {
         var kamera: CameraDevice? = null
 
         override fun onOpened(k: CameraDevice) {
-            if (offen !== this) return k.close()
             kamera = k
+            if (offen !== this) return zumachen(k)
             verbinden(k, this)
         }
 
         override fun onDisconnected(k: CameraDevice) {
-            k.close()
-            if (offen === this) gestoert()
+            val neu = kamera == null
+            kamera = k
+            if (offen === this) gestoert() else if (neu) zumachen(k)
         }
 
         override fun onError(k: CameraDevice, fehler: Int) = onDisconnected(k)
@@ -189,7 +210,7 @@ abstract class KameraFenster : Activity() {
 
     private fun verbinden(k: CameraDevice, zustand: Zustand) {
         val textur = vorschau.surfaceTexture ?: return
-        val bilder = leser ?: return
+        val auchDorthin = ziel ?: return
         textur.setDefaultBufferSize(groesse.width, groesse.height)
         ausrichten()
         val bild = Surface(textur)
@@ -197,7 +218,7 @@ abstract class KameraFenster : Activity() {
         try {
             @Suppress("DEPRECATION") // Den neuen Weg gibt es erst ab Android 9.
             k.createCaptureSession(
-                listOf(bild, bilder.surface),
+                listOf(bild, auchDorthin.flaeche),
                 object : CameraCaptureSession.StateCallback() {
                     override fun onConfigured(s: CameraCaptureSession) {
                         if (offen !== zustand) return // inzwischen geschlossen
@@ -220,9 +241,9 @@ abstract class KameraFenster : Activity() {
     /** Startet die Vorschau, oder noch einmal mit anderen Einstellungen. */
     protected fun zeigen() {
         val s = sitzung ?: return
-        val auftrag = neuerAuftrag(CameraDevice.TEMPLATE_PREVIEW) ?: return
+        val auftrag = neuerAuftrag(vorlage) ?: return
         auftrag.addTarget(flaeche ?: return)
-        ergaenzen(auftrag, leser ?: return)
+        ergaenzen(auftrag, ziel ?: return)
         try {
             s.setRepeatingRequest(auftrag.build(), null, null)
         } catch (_: CameraAccessException) {
@@ -241,15 +262,34 @@ abstract class KameraFenster : Activity() {
         null
     }
 
+    /** Das kann Sekunden dauern. Darauf darf das Fenster nicht warten. */
     protected fun schliessen() {
+        val zustand = offen
+        val altesZiel = ziel
+        val alteFlaeche = flaeche
         sitzung = null
-        offen?.kamera?.close()
         offen = null
-        // Nicht mitten in der Arbeit wegnehmen.
-        leser?.let { alt -> nebenher.post { alt.close() } }
-        leser = null
-        flaeche?.release()
+        ziel = null
         flaeche = null
+        danachOeffnen = false
+        if (zustand == null && altesZiel == null) return
+        val rest = beimSchliessen()
+        gehtZu = true
+        nebenher.post {
+            zustand?.kamera?.close()
+            rest()
+            altesZiel?.schliessen()
+            alteFlaeche?.release()
+            runOnUiThread {
+                gehtZu = false
+                if (danachOeffnen) starten()
+            }
+        }
+    }
+
+    /** Eine Kamera, die erst aufging, als sie niemand mehr brauchte. */
+    private fun zumachen(k: CameraDevice) {
+        if (!nebenher.post(k::close)) k.close()
     }
 
     /** Aufrecht und ohne Verzerrung, auch wenn das Geraet quer liegt. */

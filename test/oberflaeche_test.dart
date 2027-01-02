@@ -1419,7 +1419,7 @@ void _tests() {
     );
     await warten(tester);
     expect(v.gesehen, isEmpty);
-    expect(find.textContaining('0:04 · '), findsNWidgets(2));
+    expect(find.textContaining('0:04 · 56 KB'), findsNWidgets(2));
 
     await tester.tap(find.text('Video laden'));
     await warten(tester);
@@ -1634,24 +1634,109 @@ void _tests() {
     await tester.pumpWidget(
       MaterialApp(home: ChatSeite(verbindung: v, partner: partner)),
     );
-    await tester.tap(find.byTooltip('Foto aufnehmen'));
-    await warten(tester);
+    Future<void> aufnehmen() async {
+      await tester.tap(find.byTooltip('Foto oder Video aufnehmen'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Foto aufnehmen'));
+      await warten(tester);
+    }
+
+    await aufnehmen();
+    expect(antworten, hasLength(1)); // Das Fenster ging wirklich auf.
     expect(find.byType(VorschauSeite), findsNothing);
-    await tester.tap(find.byTooltip('Foto aufnehmen'));
-    await warten(tester);
+    await aufnehmen();
     await tester.pump(const Duration(seconds: 1));
     expect(find.byType(VorschauSeite), findsOneWidget);
     await aufhoeren(tester, v);
   });
 
+  testWidgets('Video aufnehmen: abbrechen, Fehler, verwerfen, senden', (tester) async {
+    final bote = tester.binding.defaultBinaryMessenger;
+    const kanal = MethodChannel('fuchsbau/film');
+    final film = File('test/daten/geheim.mp4').readAsBytesSync();
+    final da = {'laenge': film.length, 'verkleinerbar': true};
+    final antworten = <Object?>[
+      null, // Zurück gedrückt
+      PlatformException(code: 'zu_alt', message: 'Erst ab Android 11.'),
+      da,
+      da,
+    ];
+    final rufe = <String>[];
+    bote.setMockMethodCallHandler(kanal, (ruf) async {
+      rufe.add(ruf.method);
+      switch (ruf.method) {
+        case 'aufnehmen':
+          final a = antworten.removeAt(0);
+          if (a is PlatformException) throw a;
+          return a;
+        case 'lesen':
+          final [ab as int, anzahl as int] = ruf.arguments as List;
+          return Uint8List.sublistView(film, ab, ab + anzahl);
+      }
+      return null;
+    });
+    addTearDown(() => bote.setMockMethodCallHandler(kanal, null));
+    final krypto = (await tester.runAsync(() => Krypto.neu(Tresor.imSpeicher())))!;
+    final v = _MitKontakt()..starten(testKonto(krypto), krypto);
+    await tester.pumpWidget(
+      MaterialApp(home: ChatSeite(verbindung: v, partner: partner)),
+    );
+    await warten(tester);
+    int freigegeben() => rufe.where((r) => r == 'freigeben').length;
+    Future<void> aufnehmen() async {
+      await tester.tap(find.byTooltip('Foto oder Video aufnehmen'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Video aufnehmen'));
+      await tester.pump(const Duration(seconds: 1));
+      await warten(tester);
+    }
+
+    await aufnehmen();
+    expect((find.byType(FilmSeite).evaluate().length, freigegeben()), (0, 1));
+    await aufnehmen();
+    expect(find.text('Erst ab Android 11.'), findsOneWidget);
+    expect((find.byType(FilmSeite).evaluate().length, freigegeben()), (0, 2));
+
+    // Sie ist sonst nirgends gespeichert. Darum fragt „Zurück“ erst nach.
+    await meldungWeg(tester);
+    await aufnehmen();
+    expect(find.byType(FilmSeite), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Aufnahme löschen?'), findsOneWidget);
+    await tester.tap(find.text('Abbrechen'));
+    await tester.pumpAndSettle();
+    expect((find.byType(FilmSeite).evaluate().length, freigegeben()), (1, 2));
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Löschen'));
+    await tester.pumpAndSettle();
+    await warten(tester);
+    expect((find.byType(FilmSeite).evaluate().length, freigegeben()), (0, 3));
+    expect(v.videos, isEmpty);
+
+    await aufnehmen();
+    await tester.tap(find.byTooltip('Video senden'));
+    for (var i = 0; i < 5; i++) {
+      await warten(tester);
+    }
+    await tester.pumpAndSettle();
+    expect((find.byType(FilmSeite).evaluate().length, freigegeben()), (0, 4));
+    expect(v.videos.single.dauer, const Duration(seconds: 4));
+    expect(latin1.decode(v.videos.single.bytes), isNot(contains('GEHEIM')));
+    expect(rufe, isNot(contains('waehlen')));
+    await aufhoeren(tester, v);
+  });
+
   // Am PC gibt es das Kamerafenster nicht.
-  testWidgets('Foto aufnehmen fehlt am PC', (tester) async {
+  testWidgets('Foto und Video aufnehmen fehlen am PC', (tester) async {
     final v = await mitNachrichten(tester, 0);
     await tester.pumpWidget(
       MaterialApp(home: ChatSeite(verbindung: v, partner: partner)),
     );
     expect(find.byTooltip('Bild, Video oder Dokument senden'), findsOneWidget);
-    expect(find.byTooltip('Foto aufnehmen'), findsNothing);
+    expect(find.byTooltip('Foto oder Video aufnehmen'), findsNothing);
+    expect(find.byIcon(Icons.photo_camera_outlined), findsNothing);
     await aufhoeren(tester, v);
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 

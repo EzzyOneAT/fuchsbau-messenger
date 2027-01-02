@@ -24,15 +24,18 @@ import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 
 /**
- * Waehlt fuer lib/filmgeraet.dart ein Video aus, liest daraus, zeigt Standbilder
+ * Holt fuer lib/filmgeraet.dart ein Video (Auswahl oder Kamera), liest daraus, zeigt Standbilder
  * und verkleinert es. Die App bekommt nur dieses eine Video und braucht keine
  * Erlaubnis fuer die Galerie.
  *
- * Auch das verkleinerte Video landet nie auf der Festplatte, sondern in einer
+ * Auch ein aufgenommenes oder verkleinertes Video landet nie auf der Festplatte, sondern in einer
  * Datei, die es nur im Arbeitsspeicher gibt.
  */
 object Filmgeraet {
     const val FRAGE = 9
+    const val FILMEN = 10
+    const val ZU_VOLL =
+        "Dafür ist gerade zu wenig Arbeitsspeicher frei. Schließe andere Apps und versuch es noch einmal."
     private const val MEHR_FREI = 300L * 1024 * 1024
 
     private lateinit var kanal: MethodChannel
@@ -43,17 +46,20 @@ object Filmgeraet {
     private val werkstatt = Executors.newSingleThreadExecutor()
 
     private var frage: MethodChannel.Result? = null
+    val wartet get() = frage != null
     private var gewaehlt: ParcelFileDescriptor? = null
     private var klein: FileDescriptor? = null
     private var arbeit: Verkleinerer? = null
 
-    private val kannVerkleinern get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+    // Dafuer braucht es Dateien, die es nur im Arbeitsspeicher gibt.
+    private val neuGenug get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
 
     fun anmelden(context: Context, bote: BinaryMessenger) {
         kanal = MethodChannel(bote, "fuchsbau/film")
         kanal.setMethodCallHandler { aufruf, antwort ->
             when (aufruf.method) {
                 "waehlen" -> waehlen(antwort)
+                "aufnehmen" -> aufnehmen(antwort)
                 "lesen" -> lesen(aufruf, antwort) { gewaehlt?.fileDescriptor }
                 "kleinLesen" -> lesen(aufruf, antwort) { klein }
                 "standbild" -> standbild((aufruf.arguments as Number).toLong(), antwort)
@@ -110,6 +116,55 @@ object Filmgeraet {
         }
     }
 
+    private fun aufnehmen(antwort: MethodChannel.Result) {
+        val fenster = Melder.fenster ?: return antwort.success(null)
+        if (!neuGenug) {
+            return antwort.error(
+                "zu_alt",
+                "Videos aufnehmen geht in der App erst ab Android 11. Film mit deiner " +
+                    "Kamera-App und wähle das Video dann aus.",
+                null,
+            )
+        }
+        frage?.success(null)
+        frage = antwort
+        @Suppress("DEPRECATION")
+        fenster.startActivityForResult(Intent(fenster, FilmKamera::class.java), FILMEN)
+    }
+
+    /** Aus FilmKamera. Ab jetzt ist es dasselbe wie ein ausgewaehltes Video. */
+    fun aufgenommen(datei: FileDescriptor) {
+        val antwort = frage
+        frage = null
+        leser.execute {
+            val laenge = runCatching {
+                gewaehlt?.close()
+                gewaehlt = if (antwort == null) null else ParcelFileDescriptor.dup(datei)
+                Os.close(datei)
+                gewaehlt?.statSize
+            }.getOrNull() ?: 0L
+            haupt.post {
+                if (laenge > 0) {
+                    antwort?.success(mapOf("laenge" to laenge, "verkleinerbar" to true))
+                } else {
+                    antwort?.error("aufnahme", "Die Aufnahme hat nicht geklappt.", null)
+                }
+            }
+        }
+    }
+
+    fun nichtAufgenommen() {
+        frage?.success(null)
+        frage = null
+    }
+
+    fun genugPlatz(context: Context, bytes: Long): Boolean {
+        val speicher = ActivityManager.MemoryInfo().also {
+            context.getSystemService(ActivityManager::class.java).getMemoryInfo(it)
+        }
+        return speicher.availMem - speicher.threshold >= bytes + MEHR_FREI
+    }
+
     fun ausgewaehlt(fenster: Activity, video: Uri?) {
         val antwort = frage ?: return
         frage = null
@@ -125,7 +180,7 @@ object Filmgeraet {
             }.getOrDefault(-1L)
             haupt.post {
                 if (laenge > 0) {
-                    antwort.success(mapOf("laenge" to laenge, "verkleinerbar" to kannVerkleinern))
+                    antwort.success(mapOf("laenge" to laenge, "verkleinerbar" to neuGenug))
                 } else {
                     antwort.error(
                         "lesen",
@@ -178,22 +233,12 @@ object Filmgeraet {
     private fun verkleinern(context: Context, aufruf: MethodCall, antwort: MethodChannel.Result) {
         fun zahl(name: String) = aufruf.argument<Number>(name)!!.toLong()
         val quelle = gewaehlt
-        if (!kannVerkleinern || quelle == null) {
+        if (!neuGenug || quelle == null) {
             return antwort.error("zu_alt", "Verkleinern geht erst ab Android 11.", null)
         }
         val bitrate = zahl("bitrate")
         val erwartet = bitrate / 8 * (zahl("bis") - zahl("von")) / 1_000_000
-        val speicher = ActivityManager.MemoryInfo().also {
-            context.getSystemService(ActivityManager::class.java).getMemoryInfo(it)
-        }
-        if (speicher.availMem - speicher.threshold < erwartet + MEHR_FREI) {
-            return antwort.error(
-                "speicher",
-                "Dafür ist gerade zu wenig Arbeitsspeicher frei. Schließe andere Apps oder " +
-                    "kürze das Video.",
-                null,
-            )
-        }
+        if (!genugPlatz(context, erwartet)) return antwort.error("speicher", ZU_VOLL, null)
         val auftrag = Verkleinerer(
             quelle.fileDescriptor,
             breite = zahl("breite").toInt(),

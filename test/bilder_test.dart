@@ -474,6 +474,7 @@ void _tests() {
     'dokumente': (v) => ChatSeite(verbindung: v, partner: anna),
     'antworten': (v) => ChatSeite(verbindung: v, partner: anna),
     'videos': (v) => ChatSeite(verbindung: v, partner: anna),
+    'kamera': (v) => ChatSeite(verbindung: v, partner: anna),
     for (final geht in [true, false])
       'video_senden${geht ? '' : '_alt'}': (_) => FilmSeite(
             film: film,
@@ -625,6 +626,11 @@ void _tests() {
           await tester.tap(find.text('Link'));
           await tester.pump();
           expect(find.textContaining('Achtung:'), findsNWidgets(2));
+        }
+        if (name == 'kamera') {
+          await tester.pump();
+          await tester.tap(find.byTooltip('Foto oder Video aufnehmen'));
+          await tester.pump();
         }
         if (name == 'smileys') {
           await tester.pump();

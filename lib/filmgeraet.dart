@@ -9,19 +9,25 @@ import 'quelle.dart';
 /// die Stellen, die gerade gebraucht werden.
 typedef GewaehltesVideo = ({Quelle quelle, bool verkleinerbar});
 
-/// Alles, wofür ein Video das Gerät braucht: auswählen, Standbilder zeigen,
-/// verkleinern und abspielen.
+/// Alles, wofür ein Video das Gerät braucht: auswählen, aufnehmen, Standbilder
+/// zeigen, verkleinern und abspielen.
 ///
-/// Der Gegenpart steht in Filmgeraet.kt, Verkleinerer.kt, FilmFenster.kt und
-/// film.cpp.
+/// Der Gegenpart steht in Filmgeraet.kt, FilmKamera.kt, Verkleinerer.kt,
+/// FilmFenster.kt und film.cpp.
 abstract final class Filmgeraet {
   static const _kanal = MethodChannel('fuchsbau/film');
 
   /// null, wenn nichts ausgewählt wurde. Danach [freigeben] nicht vergessen.
-  static Future<GewaehltesVideo?> waehlen() async {
-    final video = await _versuchen(() => _kanal.invokeMapMethod<String, Object?>(
-          'waehlen',
-        ));
+  static Future<GewaehltesVideo?> waehlen() => _holen('waehlen');
+
+  /// Öffnet das Kamerafenster der App (nur am Handy). Das Video liegt danach nur
+  /// im Arbeitsspeicher und nicht in der Galerie. Mit [freigeben] ist es weg.
+  static Future<GewaehltesVideo?> aufnehmen() => _holen('aufnehmen');
+
+  static Future<GewaehltesVideo?> _holen(String wie) async {
+    final video = await _versuchen(
+      () => _kanal.invokeMapMethod<String, Object?>(wie),
+    );
     if (video == null) return null;
     try {
       return (

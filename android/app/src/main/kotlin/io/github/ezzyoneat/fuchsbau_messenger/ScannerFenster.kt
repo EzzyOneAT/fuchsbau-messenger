@@ -7,7 +7,6 @@ import android.hardware.camera2.params.StreamConfigurationMap
 import android.media.Image
 import android.media.ImageReader
 import android.os.Bundle
-import android.util.Size
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
@@ -57,19 +56,19 @@ class ScannerFenster : KameraFenster() {
         }
     }
 
-    override fun leserBauen(formate: StreamConfigurationMap): ImageReader? =
+    override fun zielBauen(formate: StreamConfigurationMap): Ziel? =
         formate.getOutputSizes(ImageFormat.YUV_420_888)
             ?.minByOrNull { abs(it.width * it.height - 1280 * 720) }
             ?.let { ImageReader.newInstance(it.width, it.height, ImageFormat.YUV_420_888, 2) }
             ?.apply {
                 setOnImageAvailableListener({ it.acquireLatestImage()?.use(::suchen) }, nebenher)
             }
+            ?.let(::Ziel)
 
-    override fun vorschauGroesse(formate: StreamConfigurationMap, leser: ImageReader) =
-        Size(leser.width, leser.height)
+    override fun vorschauGroesse(formate: StreamConfigurationMap, ziel: Ziel) = ziel.groesse
 
-    override fun ergaenzen(auftrag: CaptureRequest.Builder, leser: ImageReader) =
-        auftrag.addTarget(leser.surface)
+    override fun ergaenzen(auftrag: CaptureRequest.Builder, ziel: Ziel) =
+        auftrag.addTarget(ziel.flaeche)
 
     private fun suchen(bild: Image) {
         if (prueft) return

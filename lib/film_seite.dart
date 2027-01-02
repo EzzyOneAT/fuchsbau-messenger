@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'bausteine.dart';
 import 'bild_seite.dart';
 import 'dateien.dart';
 import 'farben.dart';
@@ -73,6 +74,9 @@ enum Qualitaet {
 class FilmSeite extends StatefulWidget {
   final Film film;
   final bool verkleinerbar;
+
+  /// Eben gefilmt, also sonst nirgends gespeichert.
+  final bool aufnahme;
   final String empfaenger;
 
   /// Verschickt das fertige Video. Gibt einen Fehlertext zurück, oder null.
@@ -86,6 +90,7 @@ class FilmSeite extends StatefulWidget {
     super.key,
     required this.film,
     required this.verkleinerbar,
+    this.aufnahme = false,
     required this.empfaenger,
     required this.senden,
   });
@@ -294,6 +299,16 @@ class _FilmSeiteState extends State<FilmSeite> {
     unawaited(Filmgeraet.abbrechen());
   }
 
+  Future<void> _verwerfen() async {
+    final ja = await nachfragen(
+      context,
+      'Aufnahme löschen?',
+      'Sie ist nirgends gespeichert, auch nicht in deiner Galerie.',
+      'Löschen',
+    );
+    if (ja && mounted) Navigator.pop(context);
+  }
+
   /// Beim Verschlüsseln gibt es kein Zurück mehr, das dauert nur kurz.
   bool get _aufhaltbar => _arbeit == 'Wird verkleinert';
 
@@ -302,9 +317,11 @@ class _FilmSeiteState extends State<FilmSeite> {
     final film = widget.film;
     final plan = _schaetzen(_qualitaet);
     return PopScope(
-      canPop: _arbeit == null,
+      canPop: _arbeit == null && !widget.aufnahme,
       onPopInvokedWithResult: (weg, _) {
-        if (!weg && _aufhaltbar) _abbrechen();
+        if (weg) return;
+        if (_aufhaltbar) _abbrechen();
+        if (_arbeit == null) unawaited(_verwerfen());
       },
       child: Scaffold(
         appBar: AppBar(title: Text('Video an ${widget.empfaenger}')),

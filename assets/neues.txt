@@ -1,3 +1,9 @@
+# 0.13.5
+Neu
+- Videos direkt in der App aufnehmen: Kamera → Video aufnehmen. In Full HD und so, dass es jedes Gerät abspielt. Etwa 2 Minuten passen in ein Video.
+- Die Aufnahme landet nicht in deiner Galerie. Sie liegt nur im Arbeitsspeicher, bis sie verschlüsselt ist.
+- Das gibt es am Handy ab Android 11.
+
 # 0.13.0
 Neu
 - Videos verschicken: Büroklammer → Video. Bis 200 MB, in voller Qualität.

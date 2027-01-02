@@ -46,6 +46,8 @@ class MainActivity : FlutterActivity() {
             // Ein Foto ist da schon uebergeben. Dann passiert hier nichts mehr.
             Bildwahl.FOTO -> Bildwahl.beantworten(null)
             Filmgeraet.FRAGE -> Filmgeraet.ausgewaehlt(this, if (ok) data?.data else null)
+            // Eine Aufnahme ist da schon uebergeben.
+            Filmgeraet.FILMEN -> Filmgeraet.nichtAufgenommen()
             Dateiwahl.SPEICHERN, Dateiwahl.OEFFNEN ->
                 Dateiwahl.ausgesucht(this, requestCode, if (ok) data?.data else null)
             ScannerFenster.FRAGE -> ScannerFenster.geschlossen()

@@ -7,11 +7,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
-    <!-- Nur fuer QR-Codes und Fotos, solange das Kamerafenster offen ist.
+    <!-- Nur fuer QR-Codes, Fotos und Videos, solange das Kamerafenster offen ist.
          Geraete ohne Kamera sind auch erlaubt. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
-    <!-- Nur fuer Sprachnachrichten, solange man die Aufnahme sieht, und fuer
+    <!-- Nur fuer Sprachnachrichten und Videos, solange man aufnimmt, und fuer
          Anrufe, solange man telefoniert -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
@@ -56,6 +56,11 @@
         </activity>
         <activity
             android:name=".ScannerFenster"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|density|uiMode" />
+        <activity
+            android:name=".FilmKamera"
             android:exported="false"
             android:theme="@android:style/Theme.Material"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|density|uiMode" />
